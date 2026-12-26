@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { useLang } from '../i18n'
 
 export default function Login({ onLogin, loading, error }) {
+  const { lang, setLang, t } = useLang()
   const [pin, setPin] = useState('')
 
   function press(value) {
@@ -41,13 +43,13 @@ export default function Login({ onLogin, loading, error }) {
         <img
           className="logo"
           src="./logo.png"
-          alt="לוגו הגן"
+          alt={t('logoAlt')}
         />
 
-        <h1>ברוכה הבאה</h1>
-        <p className="subtitle">נוכחות צוות הגן</p>
+        <h1>{t('welcomeTitle')}</h1>
+        <p className="subtitle">{t('appName')}</p>
 
-        <div className="pin-dots" aria-label="קוד PIN">
+        <div className="pin-dots" aria-label={t('pinCode')}>
           {[0, 1, 2, 3].map((index) => (
             <span
               key={index}
@@ -72,7 +74,7 @@ export default function Login({ onLogin, loading, error }) {
             className="soft"
             onClick={() => press('clear')}
           >
-            נקה
+            {t('clear')}
           </button>
 
           <button onClick={() => press('0')}>0</button>
@@ -86,8 +88,20 @@ export default function Login({ onLogin, loading, error }) {
         </div>
 
         <div className="language-row">
-          <button>עברית</button>
-          <button>Русский</button>
+          <button
+            type="button"
+            className={lang === 'he' ? 'active' : ''}
+            onClick={() => setLang('he')}
+          >
+            עברית
+          </button>
+          <button
+            type="button"
+            className={lang === 'ru' ? 'active' : ''}
+            onClick={() => setLang('ru')}
+          >
+            Русский
+          </button>
         </div>
 
         <button
@@ -95,7 +109,7 @@ export default function Login({ onLogin, loading, error }) {
           disabled={pin.length !== 4 || loading}
           onClick={submit}
         >
-          {loading ? 'מתחברת...' : 'אישור'}
+          {loading ? t('connecting') : t('confirm')}
         </button>
       </section>
     </main>

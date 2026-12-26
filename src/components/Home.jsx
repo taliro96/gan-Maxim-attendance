@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import BrandHeader from './BrandHeader'
 import { ClockIcon, CalendarXIcon, ShiftsIcon } from './Icons'
-
-const WEEKDAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳']
+import { useLang, absenceTypeLabel, WEEKDAY_SHORT, fmtMonthYear, fmtFullDate, fmtShortDate } from '../i18n'
 
 function isSaturdayKey(key) {
   const parts = String(key || '').split('-').map(Number)
@@ -19,21 +18,17 @@ function dateKey(year, monthIndex, day) {
   return `${year}-${pad(monthIndex + 1)}-${pad(day)}`
 }
 
-function formatDate(value) {
-  if (!value) return '—'
-  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/)
-  return match ? `${match[3]}/${match[2]}/${match[1]}` : String(value)
+function formatDate(value, lang) {
+  return fmtShortDate(value, lang)
 }
 
-function monthTitle(date) {
-  return new Intl.DateTimeFormat('he-IL', { month: 'long', year: 'numeric' }).format(date)
+function monthTitle(date, lang) {
+  return fmtMonthYear(date, lang)
 }
 
-function dayTitle(key) {
+function dayTitle(key, lang) {
   const [year, month, day] = key.split('-').map(Number)
-  return new Intl.DateTimeFormat('he-IL', {
-    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-  }).format(new Date(year, month - 1, day))
+  return fmtFullDate(new Date(year, month - 1, day), lang)
 }
 
 function daysInclusive(from, to) {
@@ -147,6 +142,7 @@ export default function Home({
   onMenu,
   onShifts,
 }) {
+  const { lang, t } = useLang()
   const now = new Date()
   const [monthDate, setMonthDate] = useState(new Date(now.getFullYear(), now.getMonth(), 1))
   const [history, setHistory] = useState([])
@@ -171,9 +167,9 @@ export default function Home({
       const result = await api('getHistory', { session: session.session, employeeId: session.employeeId })
       const next = Array.isArray(result.history) ? result.history : []
       setHistory(next)
-      if (!next.length && history.length) setHistoryError('לא התקבלו רשומות מהשרת')
+      if (!next.length && history.length) setHistoryError(t('noRecordsFromServer'))
     } catch (requestError) {
-      setHistoryError(requestError.message === 'SESSION_EXPIRED' ? 'החיבור פג. התחברי מחדש.' : 'לא ניתן לטעון את נתוני הלוח')
+      setHistoryError(requestError.message === 'SESSION_EXPIRED' ? t('sessionExpired') : t('cannotLoadCalendar'))
     } finally {
       setHistoryLoading(false)
     }
@@ -295,8 +291,8 @@ export default function Home({
       await loadHistory()
     } catch (requestError) {
       setDeleteError(requestError.message === 'HISTORY_RECORD_NOT_FOUND'
-        ? 'הדיווח כבר לא קיים בגיליון.'
-        : 'לא ניתן למחוק את הדיווח כרגע.')
+        ? t('reportNotFound')
+        : t('cannotDeleteReport'))
     } finally {
       setDeleteSaving(false)
     }
@@ -313,15 +309,15 @@ export default function Home({
     setEditorError('')
     try {
       if (editor.mode === 'manual') {
-        if (!editor.data.date || !editor.data.start || !editor.data.end) throw new Error('יש למלא תאריך, שעת התחלה ושעת סיום')
+        if (!editor.data.date || !editor.data.start || !editor.data.end) throw new Error(t('fillDateStartEnd'))
         if (editor.source === 'edit') {
           await api('updateHistory', { session: session.session, employeeId: session.employeeId, recordId: editor.recordId, source: 'attendance', ...editor.data })
         } else {
           await api('saveManual', { session: session.session, employeeId: session.employeeId, ...editor.data })
         }
       } else {
-        if (!editor.data.from || !editor.data.to || !editor.data.type) throw new Error('יש למלא את פרטי ההיעדרות')
-        if (editor.data.to < editor.data.from) throw new Error('תאריך הסיום חייב להיות אחרי תאריך ההתחלה')
+        if (!editor.data.from || !editor.data.to || !editor.data.type) throw new Error(t('fillAbsenceDetails'))
+        if (editor.data.to < editor.data.from) throw new Error(t('endAfterStart'))
         if (editor.source === 'edit') {
           await api('updateHistory', { session: session.session, employeeId: session.employeeId, recordId: editor.recordId, source: 'absence', ...editor.data })
         } else {
@@ -335,8 +331,8 @@ export default function Home({
     } catch (requestError) {
       setEditorError(
         requestError.message === 'NO_WORK_SATURDAY'
-          ? 'בשבת לא עובדים — לא ניתן לשמור שעות עבודה'
-          : requestError.message || 'לא ניתן לשמור את הדיווח',
+          ? t('noWorkSaturdaySave')
+          : requestError.message || t('cannotSaveReport'),
       )
     } finally {
       setEditorSaving(false)
@@ -349,8 +345,8 @@ export default function Home({
 
       <section className="home-calendar-content">
         <div className="home-calendar-greeting">
-          <h1>שלום, {session?.name || ''} 👋</h1>
-          <p>הנוכחות שלך במקום אחד</p>
+          <h1>{t('helloName', { name: session?.name || '' })}</h1>
+          <p>{t('attendanceInOnePlace')}</p>
         </div>
 
         <section className={`work-card ${working ? 'is-working' : ''}`}>
@@ -362,12 +358,12 @@ export default function Home({
               disabled={loading || statusLoading || todayIsSaturday}
             >
               <span className="play-icon" aria-hidden="true">▶</span>
-              {loading ? 'מתחילה…' : 'התחל עבודה'}
+              {loading ? t('starting') : t('startWork')}
             </button>
           ) : (
             <div className="active-work-row">
               <div className="active-work-info">
-                <span>התחלת עבודה</span>
+                <span>{t('startedWork')}</span>
                 <strong>{status.start}</strong>
               </div>
               <button
@@ -377,31 +373,31 @@ export default function Home({
                 disabled={loading}
               >
                 <span className="stop-square" aria-hidden="true" />
-                {loading ? 'מסיים…' : 'סיום עבודה'}
+                {loading ? t('ending') : t('endWork')}
               </button>
             </div>
           )}
         </section>
 
         {todayIsSaturday && (
-          <div className="saturday-note">היום שבת — הגן סגור, לא ניתן להתחיל עבודה</div>
+          <div className="saturday-note">{t('saturdayClosedNote')}</div>
         )}
 
         <div className="home-action-cards">
           <button type="button" className="home-action-card manual" onClick={openNewManualToday}>
             <ClockIcon />
-            <strong>הזנת שעות</strong>
+            <strong>{t('enterHours')}</strong>
             <span className="home-action-plus" aria-hidden="true">+</span>
           </button>
           <button type="button" className="home-action-card absence" onClick={openNewAbsenceToday}>
             <CalendarXIcon />
-            <strong>הזנת היעדרות</strong>
+            <strong>{t('enterAbsence')}</strong>
             <span className="home-action-plus" aria-hidden="true">+</span>
           </button>
         </div>
 
         <button type="button" className="home-shifts-button" onClick={onShifts}>
-          <ShiftsIcon /> המשמרות שלי
+          <ShiftsIcon /> {t('myShifts')}
         </button>
 
         {successMessage && (
@@ -410,37 +406,37 @@ export default function Home({
           </button>
         )}
 
-        <section className="monthly-summary" aria-label={`סיכום ${monthTitle(monthDate)}`}>
-          <h2>סיכום {monthTitle(monthDate)}</h2>
+        <section className="monthly-summary" aria-label={t('summaryOf', { month: fmtMonthYear(monthDate, lang) })}>
+          <h2>{t('summaryOf', { month: fmtMonthYear(monthDate, lang) })}</h2>
           <div className="monthly-summary-grid">
             <div className="monthly-summary-stat">
               <strong>{monthAttendance.days}</strong>
-              <small>ימי עבודה</small>
+              <small>{t('workDays')}</small>
             </div>
             <div className="monthly-summary-stat">
               <strong>{formatMinutes(monthAttendance.totalMinutes)}</strong>
-              <small>שעות עבודה</small>
+              <small>{t('workHours')}</small>
             </div>
             <div className="monthly-summary-stat">
               <strong>{vacationDays}</strong>
-              <small>ימי חופשה</small>
+              <small>{t('vacationDays')}</small>
             </div>
             <div className="monthly-summary-stat">
               <strong>{sickDays}</strong>
-              <small>ימי מחלה</small>
+              <small>{t('sickDays')}</small>
             </div>
           </div>
         </section>
 
-        <section className="calendar-shell" aria-label="לוח נוכחות חודשי">
+        <section className="calendar-shell" aria-label={t('monthlyCalendar')}>
           <div className="calendar-month-header">
-            <button type="button" className="calendar-arrow" onClick={() => moveMonth(-1)} aria-label="חודש קודם">‹</button>
-            <h2>{monthTitle(monthDate)}</h2>
-            <button type="button" className="calendar-arrow" onClick={() => moveMonth(1)} aria-label="חודש הבא">›</button>
+            <button type="button" className="calendar-arrow" onClick={() => moveMonth(-1)} aria-label={t('prevMonth')}>‹</button>
+            <h2>{monthTitle(monthDate, lang)}</h2>
+            <button type="button" className="calendar-arrow" onClick={() => moveMonth(1)} aria-label={t('nextMonth')}>›</button>
           </div>
 
           <div className="calendar-weekdays">
-            {WEEKDAYS.map(day => <div key={day}>{day}</div>)}
+            {WEEKDAY_SHORT[lang].map(day => <div key={day}>{day}</div>)}
           </div>
 
           <div className="calendar-grid">
@@ -458,7 +454,7 @@ export default function Home({
                   onClick={() => openDay(cell.key)}
                 >
                   <span className="calendar-day-number">{cell.day}</span>
-                  {isSaturday && !cell.outside && <span className="calendar-day-closed">סגור</span>}
+                  {isSaturday && !cell.outside && <span className="calendar-day-closed">{t('closed')}</span>}
                   {!isSaturday && kind === 'attendance' && <span className="calendar-day-dot attendance" />}
                   {!isSaturday && kind === 'none' && !cell.outside && <span className="calendar-day-dot none" />}
                   {!isSaturday && kind === 'vacation' && <span className="calendar-day-symbol vacation">☂</span>}
@@ -469,13 +465,13 @@ export default function Home({
           </div>
 
           <div className="calendar-legend">
-            <span><i className="legend-dot attendance" /> נוכחות</span>
-            <span><i className="legend-symbol vacation">☂</i> חופשה</span>
-            <span><i className="legend-symbol sick">✚</i> מחלה</span>
-            <span><i className="legend-dot none" /> ללא דיווח</span>
-            <span><i className="legend-dot saturday" /> שבת — סגור</span>
+            <span><i className="legend-dot attendance" /> {t('legendAttendance')}</span>
+            <span><i className="legend-symbol vacation">☂</i> {t('legendVacation')}</span>
+            <span><i className="legend-symbol sick">✚</i> {t('legendSick')}</span>
+            <span><i className="legend-dot none" /> {t('legendNoReport')}</span>
+            <span><i className="legend-dot saturday" /> {t('legendSaturdayClosed')}</span>
           </div>
-          {historyLoading && <div className="calendar-loading">טוענת את נתוני ההיסטוריה…</div>}
+          {historyLoading && <div className="calendar-loading">{t('loadingHistory')}</div>}
           {!historyLoading && historyError && <div className="calendar-loading">{historyError}</div>}
         </section>
       </section>
@@ -484,12 +480,12 @@ export default function Home({
         <div className="app-message-backdrop">
           <section className="app-message-modal error-modal" onClick={event => event.stopPropagation()}>
             <div className="app-message-icon">!</div>
-            <h2>{error === 'כבר התחלת עבודה היום' ? 'כבר התחלת עבודה' : 'לא ניתן להתחיל עבודה'}</h2>
+            <h2>{error === t('alreadyStarted') ? t('alreadyStartedTitle') : t('cannotStartWorkTitle')}</h2>
             <p>{error}</p>
-            {error === 'כבר התחלת עבודה היום' && status?.start && (
-              <p className="app-message-extra">שעת ההתחלה שלך היום: <strong>{status.start}</strong></p>
+            {error === t('alreadyStarted') && status?.start && (
+              <p className="app-message-extra">{t('yourStartTimeToday')} <strong>{status.start}</strong></p>
             )}
-            <button type="button" onClick={onCloseError}>הבנתי</button>
+            <button type="button" onClick={onCloseError}>{t('gotIt')}</button>
           </section>
         </div>
       )}
@@ -498,13 +494,13 @@ export default function Home({
         <div className="calendar-delete-backdrop" onClick={() => !deleteSaving && setDeleteTarget(null)}>
           <section className="calendar-delete-modal" onClick={event => event.stopPropagation()}>
             <div className="app-message-icon">!</div>
-            <h2>למחוק את הדיווח?</h2>
-            <p>{deleteTarget.source === 'absence' ? (deleteTarget.absenceType || 'היעדרות') : 'שעות עבודה'}</p>
-            <p className="calendar-delete-warning">הדיווח יימחק מהגיליון ולא יופיע יותר בלוח השנה.</p>
+            <h2>{t('deleteReportTitle')}</h2>
+            <p>{deleteTarget.source === 'absence' ? absenceTypeLabel(deleteTarget.absenceType, t) : t('workHours')}</p>
+            <p className="calendar-delete-warning">{t('deleteWarning')}</p>
             {deleteError && <div className="calendar-editor-error">{deleteError}</div>}
             <div className="calendar-delete-actions">
-              <button type="button" onClick={() => setDeleteTarget(null)} disabled={deleteSaving}>ביטול</button>
-              <button type="button" className="danger" onClick={confirmDelete} disabled={deleteSaving}>{deleteSaving ? 'מוחקת…' : 'כן, למחוק'}</button>
+              <button type="button" onClick={() => setDeleteTarget(null)} disabled={deleteSaving}>{t('cancel')}</button>
+              <button type="button" className="danger" onClick={confirmDelete} disabled={deleteSaving}>{deleteSaving ? t('deleting') : t('confirmDelete')}</button>
             </div>
           </section>
         </div>
@@ -515,71 +511,71 @@ export default function Home({
           <section className="calendar-day-modal" onClick={event => event.stopPropagation()}>
             <div className="calendar-modal-handle" />
             <button type="button" className="calendar-day-close" onClick={closeDaySheet}>×</button>
-            <h2>{dayTitle(selectedDay)}</h2>
+            <h2>{dayTitle(selectedDay, lang)}</h2>
 
             {!editor && (
               <>
                 {selectedRecords.length === 0 ? (
-                  <div className="calendar-empty-day"><span>○</span><strong>אין דיווח ליום הזה</strong></div>
+                  <div className="calendar-empty-day"><span>○</span><strong>{t('noReportToday')}</strong></div>
                 ) : selectedRecords.map((item, index) => (
                   <article className={`calendar-detail-card ${item.source === 'absence' ? 'absence-detail' : 'attendance-detail'}`} key={`${item.id || item.source}-${index}`}>
                     {item.source === 'absence' ? (
                       <>
-                        <div className="detail-title"><span>{item.absenceType === 'מחלה' ? '✚' : '☂'}</span><strong>{item.absenceType || 'היעדרות'}</strong></div>
-                        <div className="detail-row"><span>תקופה</span><strong>{formatDate(item.from)}{item.to && item.to !== item.from ? ` – ${formatDate(item.to)}` : ''}</strong></div>
+                        <div className="detail-title"><span>{item.absenceType === 'מחלה' ? '✚' : '☂'}</span><strong>{absenceTypeLabel(item.absenceType, t)}</strong></div>
+                        <div className="detail-row"><span>{t('period')}</span><strong>{formatDate(item.from, lang)}{item.to && item.to !== item.from ? ` – ${formatDate(item.to, lang)}` : ''}</strong></div>
                         {item.note && <div className="detail-note">{item.note}</div>}
                       </>
                     ) : (
                       <>
-                        <div className="detail-title"><ClockIcon className="detail-clock" /><strong>שעות עבודה</strong></div>
-                        <div className="detail-row"><span>שעת התחלה</span><strong>{item.start || '—'}</strong></div>
-                        <div className="detail-row"><span>שעת סיום</span><strong>{item.end || '—'}</strong></div>
-                        <div className="detail-row"><span>סה״כ</span><strong>{item.total || '—'}</strong></div>
+                        <div className="detail-title"><ClockIcon className="detail-clock" /><strong>{t('workHours')}</strong></div>
+                        <div className="detail-row"><span>{t('startTime')}</span><strong>{item.start || '—'}</strong></div>
+                        <div className="detail-row"><span>{t('endTime')}</span><strong>{item.end || '—'}</strong></div>
+                        <div className="detail-row"><span>{t('total')}</span><strong>{item.total || '—'}</strong></div>
                         {item.note && <div className="detail-note">{item.note}</div>}
                       </>
                     )}
-                    <div className="calendar-detail-actions"><button type="button" className="calendar-edit-button" onClick={() => openEdit(item)}>עריכה</button><button type="button" className="calendar-delete-button" onClick={() => requestDelete(item)}>מחיקה</button></div>
+                    <div className="calendar-detail-actions"><button type="button" className="calendar-edit-button" onClick={() => openEdit(item)}>{t('edit')}</button><button type="button" className="calendar-delete-button" onClick={() => requestDelete(item)}>{t('delete')}</button></div>
                   </article>
                 ))}
 
-                <div className="calendar-add-title">הוספת דיווח ליום הזה</div>
+                <div className="calendar-add-title">{t('addReportToday')}</div>
                 {selectedIsSaturday && (
-                  <div className="saturday-note">בשבת הגן סגור — ניתן לדווח היעדרות, אך לא שעות עבודה</div>
+                  <div className="saturday-note">{t('saturdayDayNote')}</div>
                 )}
                 <div className="calendar-add-actions">
-                  <button type="button" className="calendar-add-button hours" onClick={openNewManual} disabled={selectedIsSaturday}>＋ שעות עבודה</button>
-                  <button type="button" className="calendar-add-button absence" onClick={openNewAbsence}>＋ היעדרות</button>
+                  <button type="button" className="calendar-add-button hours" onClick={openNewManual} disabled={selectedIsSaturday}>{t('addHours')}</button>
+                  <button type="button" className="calendar-add-button absence" onClick={openNewAbsence}>{t('addAbsence')}</button>
                 </div>
               </>
             )}
 
             {editor && (
               <form className="calendar-editor" onSubmit={saveEditor}>
-                <div className="calendar-editor-title">{editor.source === 'edit' ? 'עריכת דיווח' : 'הוספת דיווח'}</div>
+                <div className="calendar-editor-title">{editor.source === 'edit' ? t('editReport') : t('addReport')}</div>
                 {editor.mode === 'manual' ? (
                   <>
-                    <label>תאריך<input type="date" value={editor.data.date} onChange={e => updateEditor({ date: e.target.value })} required /></label>
+                    <label>{t('date')}<input type="date" value={editor.data.date} onChange={e => updateEditor({ date: e.target.value })} required /></label>
                     <div className="calendar-editor-row">
-                      <label>התחלה<input type="time" value={editor.data.start} onChange={e => updateEditor({ start: e.target.value })} required /></label>
-                      <label>סיום<input type="time" value={editor.data.end} onChange={e => updateEditor({ end: e.target.value })} required /></label>
+                      <label>{t('start')}<input type="time" value={editor.data.start} onChange={e => updateEditor({ start: e.target.value })} required /></label>
+                      <label>{t('end')}<input type="time" value={editor.data.end} onChange={e => updateEditor({ end: e.target.value })} required /></label>
                     </div>
-                    <label>הערה<textarea value={editor.data.note} placeholder="הערה (אופציונלי)" onChange={e => updateEditor({ note: e.target.value })} /></label>
+                    <label>{t('note')}<textarea value={editor.data.note} placeholder={t('notePlaceholder')} onChange={e => updateEditor({ note: e.target.value })} /></label>
                     {isSaturdayKey(editor.data.date) && (
-                      <div className="calendar-editor-error">בשבת לא עובדים — לא ניתן לשמור שעות עבודה לתאריך הזה</div>
+                      <div className="calendar-editor-error">{t('noWorkSaturdayDate')}</div>
                     )}
                   </>
                 ) : (
                   <>
-                    <label>סוג היעדרות<select value={editor.data.type} onChange={e => updateEditor({ type: e.target.value })}><option value="חופשה">חופשה</option><option value="מחלה">מחלה</option></select></label>
+                    <label>{t('absenceTypeLabel')}<select value={editor.data.type} onChange={e => updateEditor({ type: e.target.value })}><option value="חופשה">{t('vacation')}</option><option value="מחלה">{t('sick')}</option></select></label>
                     <div className="calendar-editor-row">
-                      <label>מתאריך<input type="date" value={editor.data.from} onChange={e => updateEditor({ from: e.target.value, to: editor.data.to < e.target.value ? e.target.value : editor.data.to })} required /></label>
-                      <label>עד תאריך<input type="date" min={editor.data.from} value={editor.data.to} onChange={e => updateEditor({ to: e.target.value })} required /></label>
+                      <label>{t('fromDate')}<input type="date" value={editor.data.from} onChange={e => updateEditor({ from: e.target.value, to: editor.data.to < e.target.value ? e.target.value : editor.data.to })} required /></label>
+                      <label>{t('toDate')}<input type="date" min={editor.data.from} value={editor.data.to} onChange={e => updateEditor({ to: e.target.value })} required /></label>
                     </div>
-                    <label>הערה<textarea value={editor.data.note} placeholder="הערה (אופציונלי)" onChange={e => updateEditor({ note: e.target.value })} /></label>
+                    <label>{t('note')}<textarea value={editor.data.note} placeholder={t('notePlaceholder')} onChange={e => updateEditor({ note: e.target.value })} /></label>
                   </>
                 )}
                 {editorError && <div className="calendar-editor-error">{editorError}</div>}
-                <div className="calendar-editor-actions"><button type="button" onClick={closeEditor}>ביטול</button><button type="submit" disabled={editorSaving || (editor.mode === 'manual' && isSaturdayKey(editor.data.date))}>{editorSaving ? 'שומרת…' : 'שמירה'}</button></div>
+                <div className="calendar-editor-actions"><button type="button" onClick={closeEditor}>{t('cancel')}</button><button type="submit" disabled={editorSaving || (editor.mode === 'manual' && isSaturdayKey(editor.data.date))}>{editorSaving ? t('saving') : t('save')}</button></div>
               </form>
             )}
           </section>
@@ -588,4 +584,3 @@ export default function Home({
     </main>
   )
 }
-

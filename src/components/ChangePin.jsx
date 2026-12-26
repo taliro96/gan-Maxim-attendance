@@ -1,22 +1,24 @@
 import { useState } from 'react'
 import { api } from '../api'
 import BrandHeader from './BrandHeader'
-
-function pinErrorMessage(code) {
-  if (code === 'INVALID_CURRENT_PIN') return 'הקוד הנוכחי שגוי'
-  if (code === 'INVALID_PIN_FORMAT') return 'הקוד החדש חייב להיות 4 ספרות'
-  if (code === 'PIN_IN_USE') return 'הקוד החדש כבר בשימוש על ידי עובדת אחרת'
-  if (code === 'NETWORK' || code === 'TIMEOUT') return 'לא ניתן להתחבר לשרת כרגע'
-  return 'לא ניתן לשנות את הקוד'
-}
+import { useLang } from '../i18n'
 
 export default function ChangePin({ session, onBack, onMenu }) {
+  const { t } = useLang()
   const [currentPin, setCurrentPin] = useState('')
   const [newPin, setNewPin] = useState('')
   const [confirmPin, setConfirmPin] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [done, setDone] = useState(false)
+
+  function pinErrorMessage(code) {
+    if (code === 'INVALID_CURRENT_PIN') return t('wrongCurrentPin')
+    if (code === 'INVALID_PIN_FORMAT') return t('pinMustBe4')
+    if (code === 'PIN_IN_USE') return t('pinInUse')
+    if (code === 'NETWORK' || code === 'TIMEOUT') return t('cannotConnectNow')
+    return t('cannotChangePin')
+  }
 
   function digitsOnly(value) {
     return value.replace(/\D/g, '').slice(0, 4)
@@ -27,19 +29,19 @@ export default function ChangePin({ session, onBack, onMenu }) {
     setError('')
 
     if (!/^\d{4}$/.test(currentPin)) {
-      setError('יש להזין את הקוד הנוכחי (4 ספרות)')
+      setError(t('enterCurrentPin'))
       return
     }
     if (!/^\d{4}$/.test(newPin)) {
-      setError('הקוד החדש חייב להיות 4 ספרות')
+      setError(t('pinMustBe4'))
       return
     }
     if (newPin !== confirmPin) {
-      setError('הקוד החדש והאישור לא תואמים')
+      setError(t('pinsDontMatch'))
       return
     }
     if (newPin === currentPin) {
-      setError('הקוד החדש זהה לקוד הנוכחי')
+      setError(t('pinSameAsCurrent'))
       return
     }
 
@@ -63,21 +65,21 @@ export default function ChangePin({ session, onBack, onMenu }) {
       <BrandHeader onBack={onBack} onMenu={onMenu} />
 
       <section className="page-content settings-page">
-        <h1 className="page-title">שינוי קוד אימות</h1>
-        <p className="settings-subtitle">הקוד החדש ישמש לכניסה הבאה לאפליקציה.</p>
+        <h1 className="page-title">{t('changePin')}</h1>
+        <p className="settings-subtitle">{t('newPinNote')}</p>
 
         {done ? (
           <div className="pin-success">
-            <strong>הקוד הוחלף בהצלחה ✓</strong>
-            <span>בכניסה הבאה יש להשתמש בקוד החדש.</span>
+            <strong>{t('pinChanged')}</strong>
+            <span>{t('useNewPinNext')}</span>
             <button type="button" className="pin-back-button" onClick={onBack}>
-              חזרה לפרופיל
+              {t('backToProfile')}
             </button>
           </div>
         ) : (
           <form className="pin-form" onSubmit={submit}>
             <label>
-              קוד נוכחי
+              {t('currentPin')}
               <input
                 type="password"
                 inputMode="numeric"
@@ -89,7 +91,7 @@ export default function ChangePin({ session, onBack, onMenu }) {
               />
             </label>
             <label>
-              קוד חדש (4 ספרות)
+              {t('newPin')}
               <input
                 type="password"
                 inputMode="numeric"
@@ -101,7 +103,7 @@ export default function ChangePin({ session, onBack, onMenu }) {
               />
             </label>
             <label>
-              אישור קוד חדש
+              {t('confirmNewPin')}
               <input
                 type="password"
                 inputMode="numeric"
@@ -116,7 +118,7 @@ export default function ChangePin({ session, onBack, onMenu }) {
             {error && <div className="pin-error">{error}</div>}
 
             <button type="submit" className="pin-save-button" disabled={saving}>
-              {saving ? 'שומר…' : 'שמירת הקוד החדש'}
+              {saving ? t('saving') : t('saveNewPin')}
             </button>
           </form>
         )}

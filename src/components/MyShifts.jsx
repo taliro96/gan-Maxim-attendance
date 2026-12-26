@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import BrandHeader from './BrandHeader'
-
-const KIND_LABELS = { full: 'מלאה', morning: 'בוקר', afternoon: 'צהריים' }
-const WEEKDAY_NAMES = ['יום ראשון', 'יום שני', 'יום שלישי', 'יום רביעי', 'יום חמישי', 'יום שישי', 'שבת']
+import { useLang, WEEKDAY_LONG, localeFor, fmtMonthYear, fmtDayMonth, fmtDayMonthLong } from '../i18n'
 
 function pad(value) {
   return String(value).padStart(2, '0')
@@ -25,24 +23,27 @@ function sundayOf(date) {
   return next
 }
 
-function formatDay(date) {
-  return new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'numeric' }).format(date)
+function formatDay(date, lang) {
+  return fmtDayMonth(date, lang)
 }
 
-function weekTitle(sunday) {
+function weekTitle(sunday, lang) {
   const thursday = addDays(sunday, 4)
   const sameMonth = sunday.getMonth() === thursday.getMonth()
-  const monthYear = new Intl.DateTimeFormat('he-IL', { month: 'long', year: 'numeric' }).format(sunday)
+  const monthYear = fmtMonthYear(sunday, lang)
   if (sameMonth) return `${sunday.getDate()}–${thursday.getDate()} ${monthYear}`
-  const startLabel = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'long' }).format(sunday)
-  const endLabel = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'long', year: 'numeric' }).format(thursday)
+  const startLabel = fmtDayMonthLong(sunday, lang)
+  const endLabel = new Intl.DateTimeFormat(localeFor(lang), { day: 'numeric', month: 'long', year: 'numeric' }).format(thursday)
   return `${startLabel} – ${endLabel}`
 }
 
 export default function MyShifts({ session, onBack, onMenu }) {
+  const { lang, t } = useLang()
   const [shifts, setShifts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+
+  const KIND_LABELS = { full: t('kindFull'), morning: t('kindMorning'), afternoon: t('kindAfternoon') }
 
   const weeks = useMemo(() => {
     const thisSunday = sundayOf(new Date())
@@ -63,7 +64,7 @@ export default function MyShifts({ session, onBack, onMenu }) {
         })
         setShifts(Array.isArray(result.shifts) ? result.shifts : [])
       } catch {
-        setError('לא ניתן לטעון את המשמרות')
+        setError(t('cannotLoadShifts'))
       } finally {
         setLoading(false)
       }
@@ -82,15 +83,15 @@ export default function MyShifts({ session, onBack, onMenu }) {
       <BrandHeader onBack={onBack} onMenu={onMenu} />
 
       <section className="page-content shifts-page">
-        <h1 className="page-title">המשמרות שלי</h1>
-        <p className="shifts-subtitle">המשמרות המתוכננות שלך לשבועיים הקרובים</p>
+        <h1 className="page-title">{t('myShifts')}</h1>
+        <p className="shifts-subtitle">{t('myShiftsSubtitle')}</p>
 
-        {loading && <div className="history-state">טוענת את המשמרות…</div>}
+        {loading && <div className="history-state">{t('loadingShifts')}</div>}
         {error && <div className="error">{error}</div>}
 
         {!loading && !error && weeks.map((sunday, weekIndex) => (
           <section className="shifts-week" key={dateKey(sunday)}>
-            <h2>{weekIndex === 0 ? 'השבוע' : 'שבוע הבא'} · {weekTitle(sunday)}</h2>
+            <h2>{weekIndex === 0 ? t('thisWeek') : t('nextWeek')} · {weekTitle(sunday, lang)}</h2>
             <div className="shifts-list">
               {[0, 1, 2, 3, 4].map((weekday) => {
                 const day = addDays(sunday, weekday)
@@ -99,15 +100,15 @@ export default function MyShifts({ session, onBack, onMenu }) {
                 return (
                   <div className="shift-row" key={key}>
                     <div className="shift-day">
-                      <strong>{WEEKDAY_NAMES[weekday]}</strong>
-                      <span>{formatDay(day)}</span>
+                      <strong>{WEEKDAY_LONG[lang][weekday]}</strong>
+                      <span>{formatDay(day, lang)}</span>
                     </div>
                     {shift ? (
                       <span className={`shift-kind-badge kind-${shift.kind}`}>
                         {KIND_LABELS[shift.kind] || shift.kind}
                       </span>
                     ) : (
-                      <span className="shift-kind-badge kind-none">אין משמרת</span>
+                      <span className="shift-kind-badge kind-none">{t('noShift')}</span>
                     )}
                   </div>
                 )
@@ -117,7 +118,7 @@ export default function MyShifts({ session, onBack, onMenu }) {
         ))}
 
         {!loading && !error && (
-          <p className="shifts-note">בשישי ובשבת הגן סגור — אין משמרות מתוכננות.</p>
+          <p className="shifts-note">{t('noShiftsWeekend')}</p>
         )}
       </section>
     </main>

@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import { useLang } from '../i18n'
 
 export default function ManualHours({
   onBack,
   onSave,
 }) {
+  const { t } = useLang()
   const [date, setDate] = useState('')
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
@@ -26,19 +28,19 @@ export default function ManualHours({
   return (
     <main className="app-shell">
       <header className="page-header">
-        <button onClick={onBack}>חזרה</button>
-        <h1>דיווח שעות ידני</h1>
+        <button onClick={onBack}>{t('back')}</button>
+        <h1>{t('manualHoursReport')}</h1>
       </header>
 
       <section className="content form-card">
         {saved ? (
           <div className="success">
-            הדיווח נשמר בהצלחה ✓
+            {t('reportSaved')}
           </div>
         ) : (
           <form onSubmit={submit}>
             <label>
-              תאריך
+              {t('date')}
               <input
                 type="date"
                 required
@@ -50,7 +52,7 @@ export default function ManualHours({
             </label>
 
             <label>
-              שעת כניסה
+              {t('entryTime')}
               <input
                 type="time"
                 required
@@ -62,7 +64,7 @@ export default function ManualHours({
             </label>
 
             <label>
-              שעת יציאה
+              {t('exitTime')}
               <input
                 type="time"
                 required
@@ -74,7 +76,7 @@ export default function ManualHours({
             </label>
 
             <label>
-              הערה
+              {t('note')}
               <textarea
                 value={note}
                 onChange={(event) =>
@@ -87,7 +89,7 @@ export default function ManualHours({
               className="primary-button big"
               type="submit"
             >
-              שמירה
+              {t('save')}
             </button>
           </form>
         )}

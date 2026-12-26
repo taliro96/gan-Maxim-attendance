@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import BrandHeader from './BrandHeader'
+import { useLang } from '../i18n'
 
 export default function LeaveRequest({ session, onBack, onMenu, onSave }) {
+  const { t } = useLang()
   const [kind, setKind] = useState('חופשה')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -41,10 +43,10 @@ export default function LeaveRequest({ session, onBack, onMenu, onSave }) {
       <BrandHeader onBack={onBack} onMenu={onMenu} />
 
       <section className="page-content leave-page">
-        <h1 className="page-title">הזנת היעדרות</h1>
+        <h1 className="page-title">{t('enterAbsence')}</h1>
 
         <form onSubmit={submit} className="leave-form">
-          <label>מתאריך</label>
+          <label>{t('fromDate')}</label>
           <div className="field-shell">
             <input
               type="date"
@@ -55,7 +57,7 @@ export default function LeaveRequest({ session, onBack, onMenu, onSave }) {
             <span>▣</span>
           </div>
 
-          <label>עד תאריך</label>
+          <label>{t('toDate')}</label>
           <div className="field-shell">
             <input
               type="date"
@@ -67,26 +69,26 @@ export default function LeaveRequest({ session, onBack, onMenu, onSave }) {
             <span>▣</span>
           </div>
 
-          <label>סוג היעדרות</label>
+          <label>{t('absenceTypeLabel')}</label>
           <div className="field-shell select-shell">
             <select
               value={kind}
               onChange={(event) => setKind(event.target.value)}
             >
-              <option value="חופשה">חופשה</option>
-              <option value="מחלה">מחלה</option>
+              <option value="חופשה">{t('vacation')}</option>
+              <option value="מחלה">{t('sick')}</option>
             </select>
           </div>
 
-          <label>הערות (לא חובה)</label>
+          <label>{t('notesOptional')}</label>
           <textarea
-            placeholder="אם צריך, הוסיפי הערה"
+            placeholder={t('notePlaceholderIfNeeded')}
             value={note}
             onChange={(event) => setNote(event.target.value)}
           />
 
           <button className="pink-button" type="submit" disabled={saving}>
-            {saving ? 'שומרת...' : 'שמירת היעדרות'}
+            {saving ? t('saving') : t('saveAbsence')}
           </button>
         </form>
       </section>

@@ -3140,3 +3140,19 @@ input[type="month"] {
   color: #c93045;
   font-weight: 700;
 }
+
+/* בורר שפה במסך הפרופיל (עובדות בלבד) */
+.language-setting {
+  margin: 4px 0 12px;
+}
+
+.language-setting > span {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 700;
+  color: #20242a;
+}
+
+.language-setting .langs {
+  margin-bottom: 0;
+}

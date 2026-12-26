@@ -15,6 +15,7 @@ export const translations = {
     appName: 'נוכחות צוות הגן',
     welcomeTitle: 'ברוכה הבאה',
     enterPin: 'הזיני את הקוד האישי שלך',
+    pinCode: 'קוד PIN',
     personalCode: 'קוד אישי',
     connecting: 'מתחברת...',
     confirm: 'אישור',
@@ -109,6 +110,8 @@ export const translations = {
     toDate: 'עד תאריך',
     hours: 'שעות',
     history: 'היסטוריה',
+    historyFilters: 'סינון היסטוריה',
+    historyPages: 'עמודי היסטוריה',
     recordType: 'סוג רשומה',
     all: 'הכול',
     chooseMonth: 'בחירת חודש',
@@ -200,6 +203,7 @@ export const translations = {
     appName: 'Посещаемость персонала сада',
     welcomeTitle: 'Добро пожаловать',
     enterPin: 'Введите свой личный код',
+    pinCode: 'PIN-код',
     personalCode: 'Личный код',
     connecting: 'Вход…',
     confirm: 'Подтвердить',
@@ -294,6 +298,8 @@ export const translations = {
     toDate: 'По дату',
     hours: 'ч.',
     history: 'История',
+    historyFilters: 'Фильтр истории',
+    historyPages: 'Страницы истории',
     recordType: 'Тип записи',
     all: 'Все',
     chooseMonth: 'Выбор месяца',
@@ -466,6 +472,14 @@ export function fmtShortDate(iso, lang) {
   const match = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})$/)
   if (!match) return String(iso)
   return lang === 'ru' ? `${match[3]}.${match[2]}.${match[1]}` : `${match[3]}/${match[2]}/${match[1]}`
+}
+
+// תווית תצוגה לסוג היעדרות כפי שהוא נשמר בנתונים ('מחלה'/'חופשה').
+// הערך עצמו נשאר בעברית בנתונים — רק התצוגה מתורגמת.
+export function absenceTypeLabel(value, t) {
+  if (value === 'מחלה') return t('sick')
+  if (value === 'חופשה') return t('vacation')
+  return t('absence')
 }
 
 export const LanguageContext = createContext({

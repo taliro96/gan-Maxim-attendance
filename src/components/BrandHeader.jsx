@@ -1,6 +1,9 @@
 import { ArrowBack } from './Icons'
+import { useLang } from '../i18n'
 
 export default function BrandHeader({ onBack, onMenu, hideBack = false }) {
+  const { t } = useLang()
+
   return (
     <header className={`brand-header${hideBack ? ' home-header' : ''}`}>
       {hideBack ? (
@@ -9,7 +12,7 @@ export default function BrandHeader({ onBack, onMenu, hideBack = false }) {
         <button
           className="header-icon-button back"
           onClick={onBack}
-          aria-label="חזרה"
+          aria-label={t('back')}
         >
           <ArrowBack />
         </button>
@@ -18,18 +21,18 @@ export default function BrandHeader({ onBack, onMenu, hideBack = false }) {
       <img
         className="header-logo"
         src="./logo.png"
-        alt="גן מקסים"
+        alt={t('kindergartenName')}
         style={{ width: '140px', height: '68px', objectFit: 'contain' }}
       />
 
       <button
         className="header-icon-button"
         onClick={onMenu}
-        aria-label="פרופיל"
+        aria-label={t('profile')}
       >
         <img
           src="./profile-icon.png"
-          alt="פרופיל"
+          alt={t('profile')}
           style={{ width: '48px', height: '48px', objectFit: 'contain' }}
         />
       </button>

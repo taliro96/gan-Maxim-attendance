@@ -1,25 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import BrandHeader from './BrandHeader'
+import { useLang, absenceTypeLabel, countWord, fmtMonthYear, fmtShortDate } from '../i18n'
 
 const PAGE_SIZE = 8
 
-function formatDate(value) {
-  if (!value) return '—'
-  const text = String(value)
-  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-  if (match) return `${match[3]}/${match[2]}/${match[1]}`
-  return text
-}
-
-function monthLabel(value) {
-  if (!value) return 'כל החודשים'
-  const [year, month] = value.split('-').map(Number)
-  if (!year || !month) return value
-  return new Intl.DateTimeFormat('he-IL', {
-    month: 'long',
-    year: 'numeric',
-  }).format(new Date(year, month - 1, 1))
+function formatDate(value, lang) {
+  return fmtShortDate(value, lang)
 }
 
 function getItemDate(item) {
@@ -38,6 +25,7 @@ function itemMonth(item) {
 }
 
 export default function History({ session, onBack, onMenu }) {
+  const { lang, t } = useLang()
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -47,6 +35,13 @@ export default function History({ session, onBack, onMenu }) {
   const [editing, setEditing] = useState(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+
+  function monthLabel(value) {
+    if (!value) return t('allMonths')
+    const [year, month] = value.split('-').map(Number)
+    if (!year || !month) return value
+    return fmtMonthYear(new Date(year, month - 1, 1), lang)
+  }
 
   async function loadHistory() {
     setLoading(true)
@@ -59,7 +54,7 @@ export default function History({ session, onBack, onMenu }) {
       })
       setItems(result.history || [])
     } catch {
-      setError('לא ניתן לטעון את ההיסטוריה')
+      setError(t('cannotLoadHistory'))
     } finally {
       setLoading(false)
     }
@@ -135,8 +130,8 @@ export default function History({ session, onBack, onMenu }) {
     } catch (requestError) {
       setSaveError(
         requestError.message === 'NO_WORK_SATURDAY'
-          ? 'בשבת לא עובדים — לא ניתן לשמור שעות עבודה'
-          : 'לא ניתן לשמור את השינויים',
+          ? t('noWorkSaturdaySave')
+          : t('cannotSaveChanges'),
       )
     } finally {
       setSaving(false)
@@ -148,15 +143,15 @@ export default function History({ session, onBack, onMenu }) {
       <BrandHeader onBack={onBack} onMenu={onMenu} />
 
       <section className="page-content history-content">
-        <h1 className="page-title">היסטוריה</h1>
+        <h1 className="page-title">{t('history')}</h1>
 
-        <section className="history-filters" aria-label="סינון היסטוריה">
-          <div className="history-filter-label">סוג רשומה</div>
+        <section className="history-filters" aria-label={t('historyFilters')}>
+          <div className="history-filter-label">{t('recordType')}</div>
           <div className="history-filter-buttons">
             {[
-              ['all', 'הכול'],
-              ['attendance', 'נוכחות'],
-              ['absence', 'היעדרות'],
+              ['all', t('all')],
+              ['attendance', t('attendance')],
+              ['absence', t('absence')],
             ].map(([value, label]) => (
               <button
                 key={value}
@@ -170,16 +165,16 @@ export default function History({ session, onBack, onMenu }) {
           </div>
 
           <label className="history-month-field">
-            <span>בחירת חודש</span>
+            <span>{t('chooseMonth')}</span>
             <div className="history-month-input">
               <input
                 type="month"
                 value={month}
                 onChange={event => setMonth(event.target.value)}
-                aria-label="בחירת חודש"
+                aria-label={t('chooseMonth')}
               />
               {month && (
-                <button type="button" onClick={() => setMonth('')} aria-label="ניקוי חודש">
+                <button type="button" onClick={() => setMonth('')} aria-label={t('clearMonth')}>
                   ×
                 </button>
               )}
@@ -188,21 +183,21 @@ export default function History({ session, onBack, onMenu }) {
           </label>
         </section>
 
-        {loading && <div className="history-state">טוענת...</div>}
+        {loading && <div className="history-state">{t('loading')}</div>}
         {error && <div className="error">{error}</div>}
 
         {!loading && !error && filteredItems.length === 0 && (
           <div className="history-empty-card">
             <div className="history-empty-icon">⌕</div>
-            <strong>אין רשומות להצגה</strong>
-            <span>נסי לבחור חודש או סוג רשומה אחר.</span>
+            <strong>{t('noRecords')}</strong>
+            <span>{t('tryOtherFilter')}</span>
           </div>
         )}
 
         {!loading && !error && filteredItems.length > 0 && (
           <>
             <div className="history-results-title">
-              <span>{filteredItems.length} רשומות</span>
+              <span>{filteredItems.length} {countWord(filteredItems.length, [t('recordOne'), t('recordFew'), t('recordMany')], lang)}</span>
               {month && <span>{monthLabel(month)}</span>}
             </div>
 
@@ -215,22 +210,22 @@ export default function History({ session, onBack, onMenu }) {
                     <article className="history-card absence-card" key={key}>
                       <div className="history-card-main">
                         <div className="history-card-date">
-                          {formatDate(item.from)}
-                          {item.to && item.to !== item.from && ` – ${formatDate(item.to)}`}
+                          {formatDate(item.from, lang)}
+                          {item.to && item.to !== item.from && ` – ${formatDate(item.to, lang)}`}
                         </div>
                         <div className="history-badge absence-badge">
                           <span>{absenceIcon(item.absenceType)}</span>
-                          {item.absenceType || 'היעדרות'}
+                          {absenceTypeLabel(item.absenceType, t)}
                         </div>
                         {item.from && item.to && item.from !== item.to && (
-                          <div className="history-secondary">{daysBetween(item.from, item.to)} ימים</div>
+                          <div className="history-secondary">{daysBetween(item.from, item.to)} {countWord(daysBetween(item.from, item.to), [t('dayOne'), t('dayFew'), t('dayMany')], lang)}</div>
                         )}
                       </div>
                       <button
                         className="history-edit-button"
                         type="button"
                         onClick={() => openEdit(item)}
-                        aria-label="עריכת רשומת היעדרות"
+                        aria-label={t('editAbsenceRecord')}
                       >
                         ✎
                       </button>
@@ -242,21 +237,21 @@ export default function History({ session, onBack, onMenu }) {
                   <article className="history-card attendance-card" key={key}>
                     <div className="history-card-main">
                       <div className="history-card-topline">
-                        <div className="history-card-date">{formatDate(item.date)}</div>
-                        <div className="history-badge attendance-badge">נוכחות</div>
+                        <div className="history-card-date">{formatDate(item.date, lang)}</div>
+                        <div className="history-badge attendance-badge">{t('attendance')}</div>
                       </div>
                       <div className="history-attendance-times">
                         <span>{item.start || '—'}</span>
                         <b>–</b>
                         <span>{item.end || '—'}</span>
                       </div>
-                      <div className="history-total">{item.total || '—'} <small>שעות</small></div>
+                      <div className="history-total">{item.total || '—'} <small>{t('hours')}</small></div>
                     </div>
                     <button
                       className="history-edit-button"
                       type="button"
                       onClick={() => openEdit(item)}
-                      aria-label="עריכת רשומת נוכחות"
+                      aria-label={t('editAttendanceRecord')}
                     >
                       ✎
                     </button>
@@ -266,21 +261,21 @@ export default function History({ session, onBack, onMenu }) {
             </div>
 
             {totalPages > 1 && (
-              <nav className="history-pagination" aria-label="עמודי היסטוריה">
+              <nav className="history-pagination" aria-label={t('historyPages')}>
                 <button
                   type="button"
                   disabled={page === 1}
                   onClick={() => setPage(value => value - 1)}
                 >
-                  ‹ הקודם
+                  {t('prev')}
                 </button>
-                <span>עמוד {page} מתוך {totalPages}</span>
+                <span>{t('pageOf', { page, total: totalPages })}</span>
                 <button
                   type="button"
                   disabled={page === totalPages}
                   onClick={() => setPage(value => value + 1)}
                 >
-                  הבא ›
+                  {t('next')}
                 </button>
               </nav>
             )}
@@ -295,20 +290,20 @@ export default function History({ session, onBack, onMenu }) {
               type="button"
               className="history-modal-close"
               onClick={() => !saving && setEditing(null)}
-              aria-label="סגירה"
+              aria-label={t('close')}
             >
               ×
             </button>
 
             <div className="history-modal-handle" />
-            <h2>{editing.source === 'absence' ? 'עריכת רשומת היעדרות' : 'עריכת רשומת נוכחות'}</h2>
+            <h2>{editing.source === 'absence' ? t('editAbsenceRecord') : t('editAttendanceRecord')}</h2>
 
             <form onSubmit={saveEdit}>
               {editing.source === 'absence' ? (
                 <>
                   <div className="history-form-grid">
                     <label>
-                      מתאריך
+                      {t('fromDate')}
                       <input
                         type="date"
                         value={editing.from}
@@ -317,7 +312,7 @@ export default function History({ session, onBack, onMenu }) {
                       />
                     </label>
                     <label>
-                      עד תאריך
+                      {t('toDate')}
                       <input
                         type="date"
                         value={editing.to}
@@ -328,21 +323,21 @@ export default function History({ session, onBack, onMenu }) {
                   </div>
 
                   <label className="history-form-full">
-                    סוג היעדרות
+                    {t('absenceTypeLabel')}
                     <select
                       value={editing.absenceType}
                       onChange={event => setEditing({ ...editing, absenceType: event.target.value })}
                     >
-                      <option value="חופשה">חופשה</option>
-                      <option value="מחלה">מחלה</option>
-                      <option value="היעדרות">היעדרות</option>
+                      <option value="חופשה">{t('vacation')}</option>
+                      <option value="מחלה">{t('sick')}</option>
+                      <option value="היעדרות">{t('absence')}</option>
                     </select>
                   </label>
                 </>
               ) : (
                 <>
                   <label className="history-form-full">
-                    תאריך
+                    {t('date')}
                     <input
                       type="date"
                       value={editing.date}
@@ -353,7 +348,7 @@ export default function History({ session, onBack, onMenu }) {
 
                   <div className="history-form-grid">
                     <label>
-                      שעת התחלה
+                      {t('startTime')}
                       <input
                         type="time"
                         value={editing.start}
@@ -362,7 +357,7 @@ export default function History({ session, onBack, onMenu }) {
                       />
                     </label>
                     <label>
-                      שעת סיום
+                      {t('endTime')}
                       <input
                         type="time"
                         value={editing.end}
@@ -375,11 +370,11 @@ export default function History({ session, onBack, onMenu }) {
               )}
 
               <label className="history-form-full">
-                הערה <span>(אופציונלי)</span>
+                {t('notePlaceholder')}
                 <textarea
                   value={editing.note}
                   onChange={event => setEditing({ ...editing, note: event.target.value })}
-                  placeholder="אם צריך, הוסיפי הערה"
+                  placeholder={t('notePlaceholderIfNeeded')}
                 />
               </label>
 
@@ -392,10 +387,10 @@ export default function History({ session, onBack, onMenu }) {
                   disabled={saving}
                   onClick={() => setEditing(null)}
                 >
-                  ביטול
+                  {t('cancel')}
                 </button>
                 <button type="submit" className="history-save-button" disabled={saving}>
-                  {saving ? 'שומרת...' : 'שמירת שינויים'}
+                  {saving ? t('saving') : t('saveChanges')}
                 </button>
               </div>
             </form>

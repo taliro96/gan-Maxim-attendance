@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import BrandHeader from './BrandHeader'
+import { useLang } from '../i18n'
 
 const SETTINGS_KEY = 'gan_notification_settings'
 
@@ -31,22 +32,23 @@ function saveSettings(employeeId, settings) {
 const OPTIONS = [
   {
     key: 'remindStart',
-    title: 'תזכורת להתחיל עבודה',
-    description: 'תזכורת בבוקר, לפני תחילת המשמרת',
+    titleKey: 'remindStartTitle',
+    descriptionKey: 'remindStartDesc',
   },
   {
     key: 'remindEnd',
-    title: 'תזכורת לסיים עבודה',
-    description: 'תזכורת בסוף המשמרת לסמן יציאה',
+    titleKey: 'remindEndTitle',
+    descriptionKey: 'remindEndDesc',
   },
   {
     key: 'remindTomorrowShift',
-    title: 'תזכורת משמרת מחר',
-    description: 'תזכורת בערב על המשמרת של מחר',
+    titleKey: 'remindTomorrowTitle',
+    descriptionKey: 'remindTomorrowDesc',
   },
 ]
 
 export default function NotificationsSettings({ session, onBack, onMenu }) {
+  const { t } = useLang()
   const [settings, setSettings] = useState(() =>
     loadSettings(session?.employeeId || 'unknown'),
   )
@@ -56,7 +58,7 @@ export default function NotificationsSettings({ session, onBack, onMenu }) {
     const next = { ...settings, [key]: !settings[key] }
     setSettings(next)
     saveSettings(session?.employeeId || 'unknown', next)
-    setSavedNote('נשמר ✓')
+    setSavedNote(t('saved'))
     window.setTimeout(() => setSavedNote(''), 1500)
   }
 
@@ -65,21 +67,21 @@ export default function NotificationsSettings({ session, onBack, onMenu }) {
       <BrandHeader onBack={onBack} onMenu={onMenu} />
 
       <section className="page-content settings-page">
-        <h1 className="page-title">התראות</h1>
-        <p className="settings-subtitle">בחרי אילו תזכורות לקבל. ההגדרות נשמרות במכשיר זה.</p>
+        <h1 className="page-title">{t('notifications')}</h1>
+        <p className="settings-subtitle">{t('notifSubtitle')}</p>
 
         <div className="settings-list">
           {OPTIONS.map((option) => (
             <div className="settings-row" key={option.key}>
               <div className="settings-row-text">
-                <strong>{option.title}</strong>
-                <span>{option.description}</span>
+                <strong>{t(option.titleKey)}</strong>
+                <span>{t(option.descriptionKey)}</span>
               </div>
               <button
                 type="button"
                 role="switch"
                 aria-checked={Boolean(settings[option.key])}
-                aria-label={option.title}
+                aria-label={t(option.titleKey)}
                 className={`toggle-switch ${settings[option.key] ? 'on' : ''}`}
                 onClick={() => toggle(option.key)}
               >

@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import { useLang } from '../i18n'
 
 export default function Absence({
   onBack,
   onSave,
 }) {
+  const { t } = useLang()
   const [type, setType] = useState('מחלה')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -26,33 +28,33 @@ export default function Absence({
   return (
     <main className="app-shell">
       <header className="page-header">
-        <button onClick={onBack}>חזרה</button>
-        <h1>דיווח היעדרות</h1>
+        <button onClick={onBack}>{t('back')}</button>
+        <h1>{t('absenceReport')}</h1>
       </header>
 
       <section className="content form-card">
         {saved ? (
           <div className="success">
-            הדיווח נשמר בהצלחה ✓
+            {t('reportSaved')}
           </div>
         ) : (
           <form onSubmit={submit}>
             <label>
-              סוג היעדרות
+              {t('absenceTypeLabel')}
               <select
                 value={type}
                 onChange={(event) =>
                   setType(event.target.value)
                 }
               >
-                <option>מחלה</option>
-                <option>חופשה</option>
-                <option>אחר</option>
+                <option value="מחלה">{t('sick')}</option>
+                <option value="חופשה">{t('vacation')}</option>
+                <option value="אחר">{t('other')}</option>
               </select>
             </label>
 
             <label>
-              מתאריך
+              {t('fromDate')}
               <input
                 type="date"
                 required
@@ -64,7 +66,7 @@ export default function Absence({
             </label>
 
             <label>
-              עד תאריך
+              {t('toDate')}
               <input
                 type="date"
                 required
@@ -76,7 +78,7 @@ export default function Absence({
             </label>
 
             <label>
-              הערה
+              {t('note')}
               <textarea
                 value={note}
                 onChange={(event) =>
@@ -89,7 +91,7 @@ export default function Absence({
               className="primary-button big"
               type="submit"
             >
-              שמירה
+              {t('save')}
             </button>
           </form>
         )}
