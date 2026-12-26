@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import * as XLSX from 'xlsx'
 import { api } from '../api'
 
 const KIND_LABELS = { full: 'מלאה', morning: 'בוקר', afternoon: 'צהריים' }
@@ -74,6 +75,16 @@ function emptyEmployeeForm() {
     hourlyRate: '',
     monthlySalary: '',
     pin: '',
+    startDate: '',
+    jobScopePercent: 100,
+    creditPoints: '2.25',
+    pensionFund: '',
+    hishtalmut: false,
+    hishtalmutEmployeePct: '2.5',
+    hishtalmutEmployerPct: '7.5',
+    severancePct: '6',
+    vacationBalance: '',
+    sickBalance: '',
   }
 }
 
@@ -98,6 +109,9 @@ export default function ManagerHome({ session, onLogout }) {
   const [employeeFormSaving, setEmployeeFormSaving] = useState(false)
   const [shownPins, setShownPins] = useState({})
   const [payslip, setPayslip] = useState(null)
+  const [payslipLoading, setPayslipLoading] = useState(false)
+  const [employerSettings, setEmployerSettings] = useState(null)
+  const [employerSaving, setEmployerSaving] = useState(false)
   const toastTimer = useRef(null)
 
   const weekSunday = useMemo(() => addDays(sundayOf(new Date()), weekOffset * 7), [weekOffset])
@@ -178,12 +192,37 @@ export default function ManagerHome({ session, onLogout }) {
   async function loadEmployees() {
     setLoading(true)
     try {
-      const result = await api('getEmployees', { session: session.session })
+      const [result, employerResult] = await Promise.all([
+        api('getEmployees', { session: session.session }),
+        api('getEmployerSettings', { session: session.session }),
+      ])
       setEmployees(result.employees || [])
+      setEmployerSettings(employerResult.employer || null)
     } catch {
       showToast('לא ניתן לטעון את רשימת העובדות', 'error')
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function saveEmployerSettings(event) {
+    event.preventDefault()
+    if (!employerSettings) return
+    setEmployerSaving(true)
+    try {
+      const result = await api('saveEmployerSettings', {
+        session: session.session,
+        name: employerSettings.name || '',
+        idNumber: employerSettings.idNumber || '',
+        address: employerSettings.address || '',
+        paymentMethod: employerSettings.paymentMethod || '',
+      })
+      setEmployerSettings(result.employer || employerSettings)
+      showToast('הגדרות המעסיק נשמרו ✓')
+    } catch {
+      showToast('לא ניתן לשמור את הגדרות המעסיק', 'error')
+    } finally {
+      setEmployerSaving(false)
     }
   }
 
@@ -254,6 +293,16 @@ export default function ManagerHome({ session, onLogout }) {
       hourlyRate: employee.hourlyRate != null ? String(employee.hourlyRate) : '',
       monthlySalary: employee.monthlySalary != null ? String(employee.monthlySalary) : '',
       pin: employee.pin || '',
+      startDate: employee.startDate || '',
+      jobScopePercent: employee.jobScopePercent ?? 100,
+      creditPoints: employee.creditPoints != null ? String(employee.creditPoints) : '2.25',
+      pensionFund: employee.pensionFund || '',
+      hishtalmut: Boolean(employee.hishtalmut),
+      hishtalmutEmployeePct: employee.hishtalmutEmployeePct != null ? String(employee.hishtalmutEmployeePct) : '2.5',
+      hishtalmutEmployerPct: employee.hishtalmutEmployerPct != null ? String(employee.hishtalmutEmployerPct) : '7.5',
+      severancePct: employee.severancePct != null ? String(employee.severancePct) : '6',
+      vacationBalance: employee.vacationBalance != null ? String(employee.vacationBalance) : '',
+      sickBalance: employee.sickBalance != null ? String(employee.sickBalance) : '',
     })
   }
 
@@ -295,6 +344,16 @@ export default function ManagerHome({ session, onLogout }) {
         payType: employeeForm.payType,
         hourlyRate,
         monthlySalary,
+        startDate: employeeForm.startDate || '',
+        jobScopePercent: Number(employeeForm.jobScopePercent) || 100,
+        creditPoints: Number(employeeForm.creditPoints) || 0,
+        pensionFund: employeeForm.pensionFund.trim(),
+        hishtalmut: Boolean(employeeForm.hishtalmut),
+        hishtalmutEmployeePct: Number(employeeForm.hishtalmutEmployeePct) || 2.5,
+        hishtalmutEmployerPct: Number(employeeForm.hishtalmutEmployerPct) || 7.5,
+        severancePct: Number(employeeForm.severancePct) || 0,
+        vacationBalance: employeeForm.vacationBalance === '' ? '' : Number(employeeForm.vacationBalance),
+        sickBalance: employeeForm.sickBalance === '' ? '' : Number(employeeForm.sickBalance),
       }
       if (employeeForm.id) {
         await api('updateEmployee', { ...payload, employeeId: employeeForm.id })
@@ -354,6 +413,141 @@ export default function ManagerHome({ session, onLogout }) {
     link.click()
     link.remove()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  function downloadWorkbook(workbook, filename) {
+    XLSX.writeFile(workbook, filename)
+  }
+
+  function payrollSheetRows(payslips) {
+    const header = [
+      'שם', 'ת.ז.', 'תאריך תחילת עבודה', 'היקף משרה', 'ימי עבודה', 'סה״כ שעות',
+      'תעריף שעתי', 'שכר חודשי קבוע', 'שכר ברוטו', 'מס הכנסה', 'ביטוח לאומי',
+      'מס בריאות', 'פנסיה עובדת (6%)', 'קרן השתלמות עובדת', 'סה״כ ניכויים',
+      'שכר נטו', 'פנסיה מעסיק (6.5%)', 'פיצויים מעסיק', 'ביטוח לאומי מעסיק',
+      'קרן השתלמות מעסיק', 'סה״כ עלות מעסיק',
+    ]
+    const rows = payslips.map((item) => ([
+      item.name,
+      item.idNumber || '',
+      item.startDate || '',
+      item.jobScope || '',
+      item.daysWorked,
+      item.totalHours,
+      item.payType === 'hourly' ? item.hourlyRate : '',
+      item.payType === 'monthly' ? item.monthlySalary : '',
+      item.gross,
+      item.deductions.incomeTax,
+      item.deductions.nationalInsurance,
+      item.deductions.healthInsurance,
+      item.deductions.pensionEmployee,
+      item.deductions.hishtalmutEmployee,
+      item.deductions.totalDeductions,
+      item.deductions.net,
+      item.employer.pensionEmployer,
+      item.employer.severance,
+      item.employer.employerNationalInsurance,
+      item.employer.hishtalmutEmployer,
+      item.employer.totalCost,
+    ]))
+    rows.push([
+      'סה״כ', '', '', '', '', '',
+      '', '',
+      payslips.reduce((sum, item) => sum + item.gross, 0),
+      payslips.reduce((sum, item) => sum + item.deductions.incomeTax, 0),
+      payslips.reduce((sum, item) => sum + item.deductions.nationalInsurance, 0),
+      payslips.reduce((sum, item) => sum + item.deductions.healthInsurance, 0),
+      payslips.reduce((sum, item) => sum + item.deductions.pensionEmployee, 0),
+      payslips.reduce((sum, item) => sum + item.deductions.hishtalmutEmployee, 0),
+      payslips.reduce((sum, item) => sum + item.deductions.totalDeductions, 0),
+      payslips.reduce((sum, item) => sum + item.deductions.net, 0),
+      payslips.reduce((sum, item) => sum + item.employer.pensionEmployer, 0),
+      payslips.reduce((sum, item) => sum + item.employer.severance, 0),
+      payslips.reduce((sum, item) => sum + item.employer.employerNationalInsurance, 0),
+      payslips.reduce((sum, item) => sum + item.employer.hishtalmutEmployer, 0),
+      payslips.reduce((sum, item) => sum + item.employer.totalCost, 0),
+    ])
+    return [header, ...rows]
+  }
+
+  async function downloadPayrollExcel() {
+    try {
+      const result = await api('getPayrollFull', { session: session.session, month: payrollMonth })
+      const workbook = XLSX.utils.book_new()
+      const sheet = XLSX.utils.aoa_to_sheet(payrollSheetRows(result.payslips || []))
+      sheet['!cols'] = [{ wch: 16 }, { wch: 11 }, { wch: 13 }, { wch: 12 }, { wch: 10 }, { wch: 10 }]
+      XLSX.utils.book_append_sheet(workbook, sheet, `משכורות ${payrollMonth}`)
+      downloadWorkbook(workbook, `משכורות-${payrollMonth}.xlsx`)
+      showToast('קובץ האקסל הורד ✓')
+    } catch {
+      showToast('לא ניתן לייצא לאקסל', 'error')
+    }
+  }
+
+  function hoursSheetRows(employee) {
+    const header = ['תאריך', 'יום', 'כניסה', 'יציאה', 'סה״כ שעות', 'סוג דיווח', 'הערה']
+    const rows = (employee.attendance || []).map((record) => ([
+      record.date,
+      new Intl.DateTimeFormat('he-IL', { weekday: 'long' }).format(new Date(`${record.date}T12:00:00`)),
+      record.start || '',
+      record.end || '',
+      record.total || '',
+      record.reportType || '',
+      record.note || '',
+    ]))
+    rows.push([])
+    rows.push(['סיכום חודשי', '', '', '', '', '', ''])
+    rows.push(['ימי עבודה', employee.daysWorked, '', '', '', '', ''])
+    rows.push(['סה״כ שעות', formatHours(employee.totalHours), '', '', '', '', ''])
+    rows.push(['ימי חופשה', employee.vacationDays, '', '', '', '', ''])
+    rows.push(['ימי מחלה', employee.sickDays, '', '', '', '', ''])
+    if ((employee.absences || []).length > 0) {
+      rows.push([])
+      rows.push(['היעדרויות', '', '', '', '', '', ''])
+      for (const absence of employee.absences) {
+        rows.push([`${absence.type}: ${absence.from}${absence.to !== absence.from ? ` – ${absence.to}` : ''}`, absence.note || '', '', '', '', '', ''])
+      }
+    }
+    return [header, ...rows]
+  }
+
+  function sheetNameFor(name) {
+    const clean = String(name || 'עובדת').replace(/[\/?*\[\]:]/g, ' ').trim() || 'עובדת'
+    return clean.slice(0, 31)
+  }
+
+  function downloadHoursExcel(employee) {
+    if (!summary) return
+    const workbook = XLSX.utils.book_new()
+    const sheet = XLSX.utils.aoa_to_sheet(hoursSheetRows(employee))
+    sheet['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 8 }, { wch: 8 }, { wch: 11 }, { wch: 10 }, { wch: 24 }]
+    XLSX.utils.book_append_sheet(workbook, sheet, sheetNameFor(employee.name))
+    downloadWorkbook(workbook, `סיכום-שעות-${employee.name}-${summary.month}.xlsx`)
+    showToast('קובץ סיכום השעות הורד ✓')
+  }
+
+  function downloadAllHoursExcel() {
+    if (!summary) return
+    const workbook = XLSX.utils.book_new()
+    for (const employee of summary.employees) {
+      const sheet = XLSX.utils.aoa_to_sheet(hoursSheetRows(employee))
+      sheet['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 8 }, { wch: 8 }, { wch: 11 }, { wch: 10 }, { wch: 24 }]
+      XLSX.utils.book_append_sheet(workbook, sheet, sheetNameFor(employee.name))
+    }
+    downloadWorkbook(workbook, `סיכום-שעות-כל-העובדות-${summary.month}.xlsx`)
+    showToast('קובץ סיכום השעות הורד ✓')
+  }
+
+  async function openPayslip(employeeId, month) {
+    setPayslipLoading(true)
+    try {
+      const result = await api('getPayslip', { session: session.session, employeeId, month })
+      setPayslip(result.payslip || null)
+    } catch {
+      showToast('לא ניתן לטעון את התלוש', 'error')
+    } finally {
+      setPayslipLoading(false)
+    }
   }
 
   const weekTitle = `${formatDay(weekDays[0])}–${formatDay(weekDays[4])} ${new Intl.DateTimeFormat('he-IL', { month: 'long', year: 'numeric' }).format(weekDays[0])}`
@@ -485,6 +679,10 @@ export default function ManagerHome({ session, onLogout }) {
             <button type="button" onClick={() => setSummaryMonth((value) => shiftMonth(value, 1))} aria-label="חודש הבא">›</button>
           </div>
 
+          <button type="button" className="payroll-csv-button" onClick={downloadAllHoursExcel}>
+            ייצוא סיכום שעות — כל העובדות (Excel)
+          </button>
+
           <div className="summary-list">
             {summary.employees.map((employee) => (
               <article className="summary-card" key={employee.employeeId}>
@@ -504,6 +702,13 @@ export default function ManagerHome({ session, onLogout }) {
                   aria-expanded={Boolean(expandedSummary[employee.employeeId])}
                 >
                   {expandedSummary[employee.employeeId] ? 'הסתרת ימי נוכחות ▴' : `הצגת ימי נוכחות (${employee.attendance.length}) ▾`}
+                </button>
+                <button
+                  type="button"
+                  className="summary-excel-button"
+                  onClick={() => downloadHoursExcel(employee)}
+                >
+                  קובץ סיכום שעות (Excel)
                 </button>
                 {expandedSummary[employee.employeeId] && (
                   <div className="summary-days">
@@ -537,6 +742,16 @@ export default function ManagerHome({ session, onLogout }) {
 
           {employeeForm ? (
             <form className="employee-form" onSubmit={saveEmployeeForm}>
+              <div className="employee-form-head">
+                <button
+                  type="button"
+                  className="employee-back-button"
+                  onClick={() => setEmployeeForm(null)}
+                  aria-label="חזרה לרשימת העובדות"
+                >
+                  ✕ חזרה לרשימה
+                </button>
+              </div>
               <h3>{employeeForm.id ? `עריכת עובדת — ${employeeForm.name}` : 'עובדת חדשה'}</h3>
               <label>
                 שם מלא
@@ -566,6 +781,146 @@ export default function ManagerHome({ session, onLogout }) {
                   placeholder="05x-xxxxxxx"
                 />
               </label>
+              <label>
+                תאריך תחילת עבודה (לתלוש — ותק)
+                <input
+                  type="date"
+                  value={employeeForm.startDate}
+                  onChange={(event) => setEmployeeForm({ ...employeeForm, startDate: event.target.value })}
+                />
+              </label>
+              <div className="employee-paytype">
+                <span>היקף משרה</span>
+                <div className="employee-paytype-buttons">
+                  <button
+                    type="button"
+                    className={Number(employeeForm.jobScopePercent) >= 100 ? 'active' : ''}
+                    onClick={() => setEmployeeForm({ ...employeeForm, jobScopePercent: 100 })}
+                  >
+                    מלאה
+                  </button>
+                  <button
+                    type="button"
+                    className={Number(employeeForm.jobScopePercent) < 100 ? 'active' : ''}
+                    onClick={() => setEmployeeForm({ ...employeeForm, jobScopePercent: 50 })}
+                  >
+                    חלקית
+                  </button>
+                </div>
+              </div>
+              {Number(employeeForm.jobScopePercent) < 100 && (
+                <label>
+                  אחוז משרה (%)
+                  <input
+                    type="number"
+                    min="1"
+                    max="99"
+                    step="1"
+                    value={employeeForm.jobScopePercent}
+                    onChange={(event) => setEmployeeForm({ ...employeeForm, jobScopePercent: event.target.value })}
+                  />
+                </label>
+              )}
+              <label>
+                נקודות זיכוי (מס הכנסה)
+                <input
+                  type="number"
+                  min="0"
+                  max="10"
+                  step="0.25"
+                  value={employeeForm.creditPoints}
+                  onChange={(event) => setEmployeeForm({ ...employeeForm, creditPoints: event.target.value })}
+                />
+              </label>
+              <label>
+                שם קופת הפנסיה (אופציונלי — מופיע בתלוש)
+                <input
+                  type="text"
+                  value={employeeForm.pensionFund}
+                  onChange={(event) => setEmployeeForm({ ...employeeForm, pensionFund: event.target.value })}
+                  placeholder="למשל: מגדל, הראל, כלל"
+                />
+              </label>
+              <div className="employee-paytype">
+                <span>קרן השתלמות</span>
+                <div className="employee-paytype-buttons">
+                  <button
+                    type="button"
+                    className={!employeeForm.hishtalmut ? 'active' : ''}
+                    onClick={() => setEmployeeForm({ ...employeeForm, hishtalmut: false })}
+                  >
+                    ללא
+                  </button>
+                  <button
+                    type="button"
+                    className={employeeForm.hishtalmut ? 'active' : ''}
+                    onClick={() => setEmployeeForm({ ...employeeForm, hishtalmut: true })}
+                  >
+                    עם קרן השתלמות
+                  </button>
+                </div>
+              </div>
+              {employeeForm.hishtalmut && (
+                <>
+                  <label>
+                    קרן השתלמות — הפרשת עובדת (%)
+                    <input
+                      type="number"
+                      min="0"
+                      max="10"
+                      step="0.5"
+                      value={employeeForm.hishtalmutEmployeePct}
+                      onChange={(event) => setEmployeeForm({ ...employeeForm, hishtalmutEmployeePct: event.target.value })}
+                    />
+                  </label>
+                  <label>
+                    קרן השתלמות — הפרשת מעסיק (%)
+                    <input
+                      type="number"
+                      min="0"
+                      max="15"
+                      step="0.5"
+                      value={employeeForm.hishtalmutEmployerPct}
+                      onChange={(event) => setEmployeeForm({ ...employeeForm, hishtalmutEmployerPct: event.target.value })}
+                    />
+                  </label>
+                </>
+              )}
+              <label>
+                אחוז פיצויים של המעסיק (%)
+                <input
+                  type="number"
+                  min="0"
+                  max="8.33"
+                  step="0.5"
+                  value={employeeForm.severancePct}
+                  onChange={(event) => setEmployeeForm({ ...employeeForm, severancePct: event.target.value })}
+                />
+              </label>
+              <div className="employee-form-row">
+                <label>
+                  יתרת חופשה (ימים)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={employeeForm.vacationBalance}
+                    onChange={(event) => setEmployeeForm({ ...employeeForm, vacationBalance: event.target.value })}
+                    placeholder="—"
+                  />
+                </label>
+                <label>
+                  יתרת מחלה (ימים)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={employeeForm.sickBalance}
+                    onChange={(event) => setEmployeeForm({ ...employeeForm, sickBalance: event.target.value })}
+                    placeholder="—"
+                  />
+                </label>
+              </div>
               <div className="employee-paytype">
                 <span>סוג שכר</span>
                 <div className="employee-paytype-buttons">
@@ -650,6 +1005,50 @@ export default function ManagerHome({ session, onLogout }) {
             </form>
           ) : (
             <>
+              {employerSettings && (
+                <form className="employer-settings" onSubmit={saveEmployerSettings}>
+                  <h3>הגדרות מעסיק — מופיעות בתלוש</h3>
+                  <label>
+                    שם המעסיק
+                    <input
+                      type="text"
+                      value={employerSettings.name || ''}
+                      onChange={(event) => setEmployerSettings({ ...employerSettings, name: event.target.value })}
+                    />
+                  </label>
+                  <label>
+                    ת.ז. / ח.פ. של המעסיק
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={employerSettings.idNumber || ''}
+                      onChange={(event) => setEmployerSettings({ ...employerSettings, idNumber: event.target.value.replace(/\D/g, '').slice(0, 9) })}
+                      placeholder="9 ספרות"
+                    />
+                  </label>
+                  <label>
+                    כתובת המעסיק
+                    <input
+                      type="text"
+                      value={employerSettings.address || ''}
+                      onChange={(event) => setEmployerSettings({ ...employerSettings, address: event.target.value })}
+                      placeholder="רחוב, מספר, עיר"
+                    />
+                  </label>
+                  <label>
+                    אופן התשלום
+                    <input
+                      type="text"
+                      value={employerSettings.paymentMethod || ''}
+                      onChange={(event) => setEmployerSettings({ ...employerSettings, paymentMethod: event.target.value })}
+                      placeholder="העברה בנקאית"
+                    />
+                  </label>
+                  <button type="submit" className="employer-save-button" disabled={employerSaving}>
+                    {employerSaving ? 'שומר…' : 'שמירת הגדרות מעסיק'}
+                  </button>
+                </form>
+              )}
               <button type="button" className="employee-add-button" onClick={openNewEmployee}>
                 ＋ הוספת עובדת חדשה
               </button>
@@ -698,6 +1097,9 @@ export default function ManagerHome({ session, onLogout }) {
           <button type="button" className="payroll-csv-button" onClick={downloadPayrollCsv}>
             הורדת טבלת משכורות (CSV)
           </button>
+          <button type="button" className="payroll-excel-button" onClick={downloadPayrollExcel}>
+            ייצוא לאקסל — כל העובדות
+          </button>
 
           <div className="payroll-list">
             {payroll.employees.map((employee) => (
@@ -719,9 +1121,10 @@ export default function ManagerHome({ session, onLogout }) {
                 <button
                   type="button"
                   className="payslip-open-button"
-                  onClick={() => setPayslip({ ...employee, month: payroll.month })}
+                  onClick={() => openPayslip(employee.employeeId, payroll.month)}
+                  disabled={payslipLoading}
                 >
-                  תלוש שכר
+                  {payslipLoading ? 'טוען תלוש…' : 'תלוש שכר'}
                 </button>
               </article>
             ))}
@@ -741,36 +1144,139 @@ export default function ManagerHome({ session, onLogout }) {
               <strong>תלוש שכר</strong>
               <span>{monthTitle(payslip.month)}</span>
             </div>
-            <div className="payslip-kindergarten">גן מקום · בית שטוב לגדול בו</div>
+            <div className="payslip-kindergarten">
+              {payslip.employerDetails?.name || 'גן מקום'}
+              {payslip.employerDetails?.idNumber ? ` · ח.פ./ת.ז. ${payslip.employerDetails.idNumber}` : ''}
+              {payslip.employerDetails?.address ? ` · ${payslip.employerDetails.address}` : ''}
+            </div>
+
+            <h4 className="payslip-section-title">פרטי העובדת</h4>
             <div className="payslip-rows">
               <div><span>שם העובדת</span><strong>{payslip.name}</strong></div>
-              <div>
-                <span>תעודת זהות</span>
-                <strong>{employeeDetails(payslip.employeeId)?.idNumber || '—'}</strong>
-              </div>
-              <div><span>ימי עבודה</span><strong>{payslip.daysWorked}</strong></div>
-              <div><span>סה״כ שעות</span><strong>{formatHours(payslip.totalHours)}</strong></div>
+              <div><span>תעודת זהות</span><strong>{payslip.idNumber || '—'}</strong></div>
+              <div><span>תאריך תחילת עבודה</span><strong>{payslip.startDate || '—'}</strong></div>
+              <div><span>ותק</span><strong>{payslip.seniority || '—'}</strong></div>
+              <div><span>היקף משרה</span><strong>{payslip.jobScope || '—'}</strong></div>
+              <div><span>תקופת התשלום</span><strong>{monthTitle(payslip.month)}</strong></div>
+            </div>
+
+            <h4 className="payslip-section-title">תשלומים</h4>
+            <div className="payslip-rows">
+              <div><span>ימי עבודה בפועל</span><strong>{payslip.daysWorked}</strong></div>
+              <div><span>סה״כ שעות עבודה</span><strong>{formatHours(payslip.totalHours)}</strong></div>
               {payslip.payType === 'hourly' ? (
-                <div>
-                  <span>חישוב שכר</span>
-                  <strong>{payslip.totalHours} שעות × {ils.format(payslip.hourlyRate)} = {ils.format(payslip.pay)}</strong>
-                </div>
+                <div><span>תעריף שעתי</span><strong>{ils.format(payslip.hourlyRate)}</strong></div>
               ) : (
-                <div>
-                  <span>חישוב שכר</span>
-                  <strong>שכר חודשי קבוע · {ils.format(payslip.monthlySalary)}</strong>
-                </div>
+                <div><span>שכר חודשי קבוע</span><strong>{ils.format(payslip.monthlySalary)}</strong></div>
               )}
-              <div><span>ימי חופשה</span><strong>{payslip.vacationDays}</strong></div>
-              <div><span>ימי מחלה</span><strong>{payslip.sickDays}</strong></div>
+              <div>
+                <span>שכר רגיל</span>
+                <strong>
+                  {payslip.payType === 'hourly'
+                    ? `${payslip.totalHours} שעות × ${ils.format(payslip.hourlyRate)}`
+                    : 'שכר חודשי קבוע'}
+                </strong>
+              </div>
+              <div><span>סכום חייב במס הכנסה</span><strong>{ils.format(payslip.deductions.taxableForIncomeTax)}</strong></div>
+              <div><span>סכום חייב בביטוח לאומי</span><strong>{ils.format(payslip.deductions.taxableForNationalInsurance)}</strong></div>
+              <div><span>סכום חייב בפנסיה</span><strong>{ils.format(payslip.deductions.taxableForPension)}</strong></div>
             </div>
             <div className="payslip-gross">
-              <span>שכר ברוטו לתשלום</span>
-              <strong>{ils.format(payslip.pay)}</strong>
+              <span>שכר ברוטו</span>
+              <strong>{ils.format(payslip.gross)}</strong>
             </div>
+
+            <h4 className="payslip-section-title">ניכויים</h4>
+            <div className="payslip-rows">
+              <div>
+                <span>מס הכנסה</span>
+                <strong>−{ils.format(payslip.deductions.incomeTax)}</strong>
+              </div>
+              <div className="payslip-detail">
+                <span>
+                  חישוב: {ils.format(payslip.deductions.taxBeforeCredits)} לפי מדרגות
+                  {' '}− נקודות זיכוי ({payslip.deductions.creditPoints} × {ils.format(242)} = {ils.format(payslip.deductions.creditPointsValue)})
+                  {' '}− זיכוי פנסיה 35% ({ils.format(payslip.deductions.pensionCredit)})
+                </span>
+              </div>
+              <div>
+                <span>ביטוח לאומי (עובדת)</span>
+                <strong>−{ils.format(payslip.deductions.nationalInsurance)}</strong>
+              </div>
+              <div>
+                <span>מס בריאות</span>
+                <strong>−{ils.format(payslip.deductions.healthInsurance)}</strong>
+              </div>
+              <div>
+                <span>פנסיה — עובדת (6%){payslip.pensionFund ? ` · ${payslip.pensionFund}` : ''}</span>
+                <strong>−{ils.format(payslip.deductions.pensionEmployee)}</strong>
+              </div>
+              {payslip.hishtalmut && (
+                <div>
+                  <span>קרן השתלמות — עובדת (2.5%)</span>
+                  <strong>−{ils.format(payslip.deductions.hishtalmutEmployee)}</strong>
+                </div>
+              )}
+            </div>
+            <div className="payslip-total-row">
+              <span>סה״כ ניכויים</span>
+              <strong>−{ils.format(payslip.deductions.totalDeductions)}</strong>
+            </div>
+
+            <h4 className="payslip-section-title">תשלומי מעסיק (עלות מעסיק — לא ניכוי)</h4>
+            <div className="payslip-rows">
+              <div><span>פנסיה — מעסיק (6.5%)</span><strong>{ils.format(payslip.employer.pensionEmployer)}</strong></div>
+              <div><span>פיצויים — מעסיק ({payslip.employer.severancePct}%)</span><strong>{ils.format(payslip.employer.severance)}</strong></div>
+              <div><span>ביטוח לאומי — מעסיק</span><strong>{ils.format(payslip.employer.employerNationalInsurance)}</strong></div>
+              {payslip.hishtalmut && (
+                <div><span>קרן השתלמות — מעסיק (7.5%)</span><strong>{ils.format(payslip.employer.hishtalmutEmployer)}</strong></div>
+              )}
+            </div>
+            <div className="payslip-total-row">
+              <span>סה״כ עלות מעסיק</span>
+              <strong>{ils.format(payslip.employer.totalCost)}</strong>
+            </div>
+
+            <h4 className="payslip-section-title">חופשה ומחלה</h4>
+            <div className="payslip-rows">
+              <div><span>ימי חופשה שנוצלו החודש</span><strong>{payslip.vacationDays}</strong></div>
+              <div><span>יתרת חופשה</span><strong>{payslip.vacationBalance != null ? `${payslip.vacationBalance} ימים` : '—'}</strong></div>
+              <div><span>ימי מחלה שנוצלו החודש</span><strong>{payslip.sickDays}</strong></div>
+              <div><span>יתרת מחלה</span><strong>{payslip.sickBalance != null ? `${payslip.sickBalance} ימים` : '—'}</strong></div>
+            </div>
+
+            {payslip.ytd && (
+              <>
+                <h4 className="payslip-section-title">מצטבר מתחילת השנה</h4>
+                <div className="payslip-rows">
+                  <div><span>שכר ברוטו מצטבר</span><strong>{ils.format(payslip.ytd.gross)}</strong></div>
+                  <div><span>מס הכנסה מצטבר</span><strong>{ils.format(payslip.ytd.incomeTax)}</strong></div>
+                  <div><span>ביטוח לאומי מצטבר</span><strong>{ils.format(payslip.ytd.nationalInsurance)}</strong></div>
+                  <div><span>מס בריאות מצטבר</span><strong>{ils.format(payslip.ytd.healthInsurance)}</strong></div>
+                  <div><span>פנסיה מצטברת (עובדת)</span><strong>{ils.format(payslip.ytd.pensionEmployee)}</strong></div>
+                  <div><span>שכר נטו מצטבר</span><strong>{ils.format(payslip.ytd.net)}</strong></div>
+                </div>
+                <p className="payslip-note">
+                  המצטבר מחושב מחודשים שיש בהם דיווחי נוכחות באפליקציה
+                  {payslip.ytd.months?.length ? ` (${payslip.ytd.months.join(', ')})` : ' — אין חודשים עם נתונים'}.
+                </p>
+              </>
+            )}
+
+            <div className="payslip-net">
+              <span>שכר נטו לתשלום</span>
+              <strong>{ils.format(payslip.deductions.net)}</strong>
+            </div>
+            <div className="payslip-rows">
+              <div><span>אופן התשלום</span><strong>{payslip.employerDetails?.paymentMethod || 'העברה בנקאית'}</strong></div>
+            </div>
+
             <p className="payslip-note">
-              שכר ברוטו בלבד — ללא ניכויים. מס הכנסה, ביטוח לאומי, פנסיה וניכויים
-              אחרים אינם מחושבים כאן ויש להוסיפם בעת הפקת התלוש הסופי.
+              שכר מינימום (מ-1.4.2026): {ils.format(6443.85)} לחודש / {ils.format(35.4)} לשעה.
+            </p>
+            <p className="payslip-note payslip-disclaimer">
+              חישוב חודשי משוער לפי שיעורי 2026 — יש לאמת מול רואה חשבון / תוכנת שכר
+              לפני הפקת תלוש רשמי. מס הכנסה מחושב בפועל על בסיס שנתי/מצטבר.
             </p>
             <div className="payslip-actions no-print">
               <button type="button" className="payslip-close-button" onClick={() => setPayslip(null)}>
@@ -792,3 +1298,4 @@ export default function ManagerHome({ session, onLogout }) {
     </main>
   )
 }
+

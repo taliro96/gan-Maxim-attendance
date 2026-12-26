@@ -13,6 +13,13 @@
 //
 // למעבר ל-API האמיתי: ב-src/api.js לשנות את USE_MOCK ל-false
 // ולעדכן את API_URL לכתובת שרת ה-API. אין צורך לשנות את הקובץ הזה.
+//
+// תלוש שכר: חישוב חודשי משוער לפי שיעורי 2026 (מס הכנסה, ביטוח לאומי,
+// פנסיה) — ראו src/payroll.js. יש לאמת מול רואה חשבון / תוכנת שכר
+// לפני הפקת תלוש רשמי. תאריכי תחילת העבודה של עובדות הדמו הם
+// placeholders ויש לעדכן אותם בלשונית "עובדות".
+
+import { buildPayslip, computeDeductions } from './payroll.js'
 
 export const MOCK_DB_KEY = 'gan_mock_db_v1'
 export const SESSION_TTL_SECONDS = 21600
@@ -34,6 +41,41 @@ const PAY_INFO = {
   3: { payType: 'hourly', hourlyRate: 52 },
   4: { payType: 'hourly', hourlyRate: 50 },
   5: { payType: 'hourly', hourlyRate: 50 },
+}
+
+// פרטי דמו לתלוש — תאריכי תחילת עבודה הם placeholders בלבד
+// (יש לעדכן אותם לנתונים האמיתיים בלשונית "עובדות").
+// נקודות זיכוי: אישה תושבת 2.75, השאר 2.25 (ברירת מחדל).
+const DEMO_EXTRAS = {
+  1: { startDate: '2024-09-01', creditPoints: 2.75 },
+  2: { startDate: '2025-01-05', creditPoints: 2.25 },
+  3: { startDate: '2025-02-02', creditPoints: 2.25 },
+  4: { startDate: '2025-09-01', creditPoints: 2.25 },
+  5: { startDate: '2025-09-01', creditPoints: 2.25 },
+}
+
+function defaultEmployer() {
+  return {
+    name: 'גן מקום',
+    idNumber: '',
+    address: '',
+    paymentMethod: 'העברה בנקאית',
+  }
+}
+
+function employeeDefaults(employee) {
+  const extras = DEMO_EXTRAS[employee.id] || {}
+  if (employee.startDate == null) employee.startDate = extras.startDate || ''
+  if (employee.jobScopePercent == null) employee.jobScopePercent = 100
+  if (employee.creditPoints == null) employee.creditPoints = extras.creditPoints ?? 2.25
+  if (employee.pensionFund == null) employee.pensionFund = ''
+  if (employee.hishtalmut == null) employee.hishtalmut = false
+  if (employee.hishtalmutEmployeePct == null) employee.hishtalmutEmployeePct = 2.5
+  if (employee.hishtalmutEmployerPct == null) employee.hishtalmutEmployerPct = 7.5
+  if (employee.severancePct == null) employee.severancePct = 6
+  if (employee.vacationBalance == null) employee.vacationBalance = null
+  if (employee.sickBalance == null) employee.sickBalance = null
+  return employee
 }
 
 export const SHIFT_KINDS = { full: 'מלאה', morning: 'בוקר', afternoon: 'צהריים' }
@@ -143,7 +185,7 @@ function seedShifts() {
 }
 
 function seedDb() {
-  const employees = DEMO_PINS.map(({ id, name, pin }) => ({
+  const employees = DEMO_PINS.map(({ id, name, pin }) => employeeDefaults({
     id,
     name,
     pin,
@@ -225,6 +267,7 @@ function seedDb() {
     absences,
     sessions: [],
     shifts: seedShifts(),
+    employer: defaultEmployer(),
   }
 }
 
@@ -245,6 +288,7 @@ function loadDb() {
       ) {
         // שדרוג נתוני דמו ישנים: משמרות, פרטי שכר, ואף רשומת עבודה בשבת.
         if (!Array.isArray(parsed.shifts)) parsed.shifts = seedShifts()
+        if (!parsed.employer) parsed.employer = defaultEmployer()
         for (const employee of parsed.employees) {
           if (employee.idNumber == null) employee.idNumber = ''
           if (employee.phone == null) employee.phone = ''
@@ -255,6 +299,7 @@ function loadDb() {
             if (pay.hourlyRate) employee.hourlyRate = employee.hourlyRate || pay.hourlyRate
             if (pay.monthlySalary) employee.monthlySalary = employee.monthlySalary || pay.monthlySalary
           }
+          employeeDefaults(employee)
         }
         parsed.attendance = parsed.attendance.filter(
           (item) => !isSaturdayKey(item.date),
@@ -801,7 +846,55 @@ function publicEmployee(employee) {
     hourlyRate: employee.hourlyRate || null,
     monthlySalary: employee.monthlySalary || null,
     active: employee.active !== false,
+    startDate: employee.startDate || '',
+    jobScopePercent: employee.jobScopePercent ?? 100,
+    creditPoints: employee.creditPoints ?? 2.25,
+    pensionFund: employee.pensionFund || '',
+    hishtalmut: Boolean(employee.hishtalmut),
+    hishtalmutEmployeePct: employee.hishtalmutEmployeePct ?? 2.5,
+    hishtalmutEmployerPct: employee.hishtalmutEmployerPct ?? 7.5,
+    severancePct: employee.severancePct ?? 6,
+    vacationBalance: employee.vacationBalance ?? null,
+    sickBalance: employee.sickBalance ?? null,
   }
+}
+
+function readEmployeeExtras(params) {
+  const extras = {}
+  if (params.startDate !== undefined) extras.startDate = String(params.startDate || '')
+  if (params.jobScopePercent !== undefined) {
+    const percent = Number(params.jobScopePercent)
+    extras.jobScopePercent = Number.isFinite(percent) ? Math.min(100, Math.max(1, percent)) : 100
+  }
+  if (params.creditPoints !== undefined) {
+    const points = Number(params.creditPoints)
+    if (!Number.isFinite(points) || points < 0 || points > 10) throw new Error('INVALID_EMPLOYEE_DATA')
+    extras.creditPoints = points
+  }
+  if (params.pensionFund !== undefined) extras.pensionFund = String(params.pensionFund || '').trim()
+  if (params.hishtalmut !== undefined) extras.hishtalmut = params.hishtalmut === true || params.hishtalmut === 'true'
+  if (params.hishtalmutEmployeePct !== undefined) {
+    const value = Number(params.hishtalmutEmployeePct)
+    extras.hishtalmutEmployeePct = Number.isFinite(value) && value >= 0 && value <= 10 ? value : 2.5
+  }
+  if (params.hishtalmutEmployerPct !== undefined) {
+    const value = Number(params.hishtalmutEmployerPct)
+    extras.hishtalmutEmployerPct = Number.isFinite(value) && value >= 0 && value <= 15 ? value : 7.5
+  }
+  if (params.severancePct !== undefined) {
+    const value = Number(params.severancePct)
+    if (!Number.isFinite(value) || value < 0 || value > 8.33) throw new Error('INVALID_EMPLOYEE_DATA')
+    extras.severancePct = value
+  }
+  if (params.vacationBalance !== undefined) {
+    const value = params.vacationBalance === '' || params.vacationBalance == null ? null : Number(params.vacationBalance)
+    extras.vacationBalance = value == null || (Number.isFinite(value) && value >= 0) ? value : null
+  }
+  if (params.sickBalance !== undefined) {
+    const value = params.sickBalance === '' || params.sickBalance == null ? null : Number(params.sickBalance)
+    extras.sickBalance = value == null || (Number.isFinite(value) && value >= 0) ? value : null
+  }
+  return extras
 }
 
 function getEmployees(db, params) {
@@ -842,7 +935,7 @@ function addEmployee(db, params) {
     .map((item) => Number(item.id))
     .filter((value) => Number.isFinite(value))
   const id = String((numericIds.length ? Math.max(...numericIds) : 0) + 1)
-  const employee = {
+  const employee = employeeDefaults({
     id,
     name,
     pin,
@@ -854,7 +947,8 @@ function addEmployee(db, params) {
     payType,
     hourlyRate: payType === 'hourly' ? Number(params.hourlyRate) : null,
     monthlySalary: payType === 'monthly' ? Number(params.monthlySalary) : null,
-  }
+    ...readEmployeeExtras(params),
+  })
   db.employees.push(employee)
   saveDb(db)
   return { employee: publicEmployee(employee) }
@@ -873,6 +967,7 @@ function updateEmployee(db, params) {
   if (params.idNumber !== undefined) employee.idNumber = String(params.idNumber || '').trim()
   if (params.phone !== undefined) employee.phone = String(params.phone || '').trim()
   if (params.active !== undefined) employee.active = Boolean(params.active)
+  Object.assign(employee, readEmployeeExtras(params))
   saveDb(db)
   return { employee: publicEmployee(employee) }
 }
@@ -885,6 +980,112 @@ function deleteEmployee(db, params) {
   employee.active = false
   saveDb(db)
   return { deleted: true }
+}
+
+// הגדרות מעסיק (מופיעות בתלוש).
+function getEmployerSettings(db, params) {
+  requireManager(db, params)
+  return { employer: db.employer || defaultEmployer() }
+}
+
+function saveEmployerSettings(db, params) {
+  requireManager(db, params)
+  db.employer = {
+    name: String(params.name || '').trim() || 'גן מקום',
+    idNumber: String(params.idNumber || '').trim(),
+    address: String(params.address || '').trim(),
+    paymentMethod: String(params.paymentMethod || '').trim() || 'העברה בנקאית',
+  }
+  saveDb(db)
+  return { employer: db.employer }
+}
+
+// מצטבר מתחילת השנה: סוכמים רק חודשים שיש בהם דיווחי נוכחות
+// באפליקציה (לכן בדמו — שבו יש נתונים רק לדצמבר — ה-YTD הוא דצמבר).
+function computeYearToDate(db, employee, year, upToMonth) {
+  const months = new Set()
+  for (const record of db.attendance) {
+    if (record.employeeId !== employee.id) continue
+    const key = String(record.date).slice(0, 7)
+    if (key.startsWith(`${year}-`) && key <= `${year}-${upToMonth}`) months.add(key)
+  }
+  let gross = 0
+  let incomeTax = 0
+  let nationalInsurance = 0
+  let healthInsurance = 0
+  let pensionEmployee = 0
+  let net = 0
+  for (const month of [...months].sort()) {
+    const summary = computeMonth(db, employee, month)
+    const deductions = computeDeductions({
+      gross: summary.pay,
+      creditPoints: employee.creditPoints ?? 2.25,
+      hishtalmut: Boolean(employee.hishtalmut),
+    })
+    gross = round2(gross + summary.pay)
+    incomeTax = round2(incomeTax + deductions.incomeTax)
+    nationalInsurance = round2(nationalInsurance + deductions.nationalInsurance)
+    healthInsurance = round2(healthInsurance + deductions.healthInsurance)
+    pensionEmployee = round2(pensionEmployee + deductions.pensionEmployee)
+    net = round2(net + deductions.net)
+  }
+  return {
+    months: [...months].sort(),
+    gross,
+    incomeTax,
+    nationalInsurance,
+    healthInsurance,
+    pensionEmployee,
+    net,
+  }
+}
+
+function round2(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100
+}
+
+function getPayslip(db, params) {
+  requireManager(db, params)
+  const month = String(params.month || todayKey().slice(0, 7))
+  const employee = db.employees.find((item) => item.id === String(params.employeeId || ''))
+  if (!employee) throw new Error('EMPLOYEE_NOT_FOUND')
+  const summary = computeMonth(db, employee, month)
+  const ytd = computeYearToDate(
+    db,
+    employee,
+    month.slice(0, 4),
+    month.slice(5, 7),
+  )
+  return {
+    payslip: buildPayslip({
+      employee,
+      employer: db.employer || defaultEmployer(),
+      month,
+      monthSummary: summary,
+      ytd,
+    }),
+  }
+}
+
+function getPayrollFull(db, params) {
+  requireManager(db, params)
+  const month = String(params.month || todayKey().slice(0, 7))
+  const payslips = db.employees
+    .filter((item) => item.active)
+    .map((employee) => {
+      const summary = computeMonth(db, employee, month)
+      const ytd = computeYearToDate(db, employee, month.slice(0, 4), month.slice(5, 7))
+      return buildPayslip({
+        employee,
+        employer: db.employer || defaultEmployer(),
+        month,
+        monthSummary: summary,
+        ytd,
+      })
+    })
+  const totalGross = round2(payslips.reduce((sum, item) => sum + item.gross, 0))
+  const totalNet = round2(payslips.reduce((sum, item) => sum + item.deductions.net, 0))
+  return { month, payslips, totalGross, totalNet }
 }
 
 // החלפת קוד כניסה של העובדת המחוברת.
@@ -962,8 +1163,17 @@ export async function mockApi(action, params = {}) {
       return { ok: true, ...deleteEmployee(db, params) }
     case 'changePin':
       return { ok: true, ...changePin(db, params) }
+    case 'getEmployerSettings':
+      return { ok: true, ...getEmployerSettings(db, params) }
+    case 'saveEmployerSettings':
+      return { ok: true, ...saveEmployerSettings(db, params) }
+    case 'getPayslip':
+      return { ok: true, ...getPayslip(db, params) }
+    case 'getPayrollFull':
+      return { ok: true, ...getPayrollFull(db, params) }
     default:
       throw new Error('UNKNOWN_ACTION')
   }
 }
+
 
