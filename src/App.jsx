@@ -1,6 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import { clearSession, getSession, saveSession } from './utils/storage'
+import {
+  LANG_KEY,
+  LanguageContext,
+  createTranslator,
+  fmtTime,
+  getInitialLang,
+  saveLang,
+} from './i18n'
 
 import Welcome from './components/Welcome'
 import Home from './components/Home'
@@ -53,6 +61,24 @@ export default function App() {
   const [successMessage, setSuccessMessage] = useState('')
   const [shiftsReturn, setShiftsReturn] = useState('home')
   const statusRequestRef = useRef(0)
+
+  // שפת התצוגה (עברית / רוסית) — חלה רק על מסכי העובדות.
+  // מסכי הניהול של אלכס נשארים בעברית תמיד.
+  const [lang, setLangState] = useState(getInitialLang)
+  const effLang = session?.role === 'manager' ? 'he' : lang
+  const t = useMemo(() => createTranslator(effLang), [effLang])
+
+  function setLang(next) {
+    if (next !== 'he' && next !== 'ru') return
+    setLangState(next)
+    saveLang(next)
+  }
+
+  // כיוון הדף והשפה לפי שפת התצוגה: רוסית = LTR, עברית = RTL.
+  useEffect(() => {
+    document.documentElement.lang = effLang === 'ru' ? 'ru' : 'he'
+    document.documentElement.dir = effLang === 'ru' ? 'ltr' : 'rtl'
+  }, [effLang])
 
   useEffect(() => {
     function handleSessionExpired() {
@@ -119,7 +145,7 @@ export default function App() {
     }
 
     if (requestId === statusRequestRef.current) {
-      if (!status) setError('לא ניתן לטעון את מצב הנוכחות')
+      if (!status) setError(t('statusLoadError'))
       setStatusLoading(false)
     }
   }
@@ -143,6 +169,16 @@ export default function App() {
       saveSession(next)
       setSession(next)
 
+      // אם אין בחירת שפה שמורה במכשיר, מאמצים את שפת העובדת מהשרת.
+      try {
+        if (
+          !localStorage.getItem(LANG_KEY) &&
+          (result.language === 'he' || result.language === 'ru')
+        ) {
+          setLangState(result.language)
+        }
+      } catch {}
+
       const nextStatus = result.status || null
       setStatus(nextStatus)
       cacheStatus(next.employeeId, nextStatus)
@@ -152,8 +188,8 @@ export default function App() {
       setError(
         requestError.message === 'NETWORK' ||
           requestError.message === 'TIMEOUT'
-          ? 'לא ניתן להתחבר לשרת'
-          : 'קוד אישי שגוי',
+          ? t('cannotConnect')
+          : t('wrongPin'),
       )
     } finally {
       setLoading(false)
@@ -174,10 +210,7 @@ export default function App() {
         employeeId: session.employeeId,
       })
 
-      const fallbackStart = new Intl.DateTimeFormat('he-IL', {
-        hour: '2-digit',
-        minute: '2-digit',
-      }).format(new Date())
+      const fallbackStart = fmtTime(new Date(), effLang)
 
       const nextStatus = {
         ...(result.status || {}),
@@ -191,16 +224,16 @@ export default function App() {
     } catch (requestError) {
       if (requestError.message === 'ALREADY_STARTED') {
         await refreshStatus(session)
-        setError('כבר התחלת עבודה היום')
+        setError(t('alreadyStarted'))
       } else if (requestError.message === 'NO_WORK_SATURDAY') {
-        setError('בשבת לא עובדים — הגן סגור')
+        setError(t('noWorkSaturday'))
       } else {
         setError(
           requestError.message === 'SESSION_EXPIRED'
-            ? 'החיבור פג. התחברי מחדש.'
+            ? t('sessionExpired')
             : requestError.message === 'NETWORK' || requestError.message === 'TIMEOUT'
-              ? 'לא ניתן להתחבר לשרת כרגע.'
-              : 'לא ניתן להתחיל את העבודה.',
+              ? t('cannotConnectNow')
+              : t('cannotStartWork'),
         )
       }
     } finally {
@@ -227,8 +260,8 @@ export default function App() {
     } catch (requestError) {
       setError(
         requestError.message === 'NO_OPEN_SHIFT'
-          ? 'לא נמצאה התחלת עבודה פתוחה'
-          : 'לא ניתן לסיים את העבודה',
+          ? t('noOpenShift')
+          : t('cannotEndWork'),
       )
     } finally {
       setLoading(false)
@@ -246,7 +279,7 @@ export default function App() {
 
     // Navigation happens here, only after the server confirms the save.
     setScreen('home')
-    setSuccessMessage('ההיעדרות נשמרה בהצלחה ✓')
+    setSuccessMessage(t('absenceSaved'))
   }
 
   function closeSuccessMessage() {
@@ -254,7 +287,7 @@ export default function App() {
   }
 
   function closeErrorMessage() {
-    const sessionExpired = error === 'החיבור פג. התחברי מחדש.'
+    const sessionExpired = error === t('sessionExpired')
     setError('')
     if (sessionExpired) {
       clearSession()
@@ -285,157 +318,169 @@ export default function App() {
     setScreen('shifts')
   }
 
-  if (screen === 'welcome' || !session) {
-    return (
-      <Welcome
-        onLogin={login}
-        loading={loading}
-        error={error}
-      />
-    )
-  }
+  function renderScreen() {
+    if (screen === 'welcome' || !session) {
+      return (
+        <Welcome
+          onLogin={login}
+          loading={loading}
+          error={error}
+        />
+      )
+    }
 
-  if (screen === 'home') {
+    if (screen === 'home') {
+      return (
+        <Home
+          session={session}
+          status={status}
+          statusLoading={statusLoading}
+          loading={loading}
+          error={error}
+          successMessage={successMessage}
+          onCloseSuccess={closeSuccessMessage}
+          onCloseError={closeErrorMessage}
+          onStart={startWork}
+          onEnd={endWork}
+          onMenu={openMenu}
+          onShifts={() => openShifts('home')}
+        />
+      )
+    }
+
+    if (screen === 'shifts') {
+      return (
+        <MyShifts
+          session={session}
+          onBack={() => setScreen(shiftsReturn)}
+          onMenu={openMenu}
+        />
+      )
+    }
+
+    if (screen === 'notifications') {
+      return (
+        <NotificationsSettings
+          session={session}
+          onBack={() => setScreen('profile')}
+          onMenu={openMenu}
+        />
+      )
+    }
+
+    if (screen === 'about') {
+      return (
+        <About
+          session={session}
+          onBack={() => setScreen('profile')}
+          onMenu={openMenu}
+        />
+      )
+    }
+
+    if (screen === 'changePin') {
+      return (
+        <ChangePin
+          session={session}
+          onBack={() => setScreen('profile')}
+          onMenu={openMenu}
+        />
+      )
+    }
+
+    if (screen === 'manager') {
+      return (
+        <ManagerHome
+          session={session}
+          onLogout={logout}
+        />
+      )
+    }
+
+    if (screen === 'working') {
+      return (
+        <Working
+          status={status}
+          onEnd={endWork}
+          onHome={() => setScreen('home')}
+          onMenu={openMenu}
+        />
+      )
+    }
+
+    if (screen === 'break') {
+      return (
+        <Break
+          onBack={() => setScreen('home')}
+          onMenu={openMenu}
+          onEndBreak={() => setScreen('home')}
+        />
+      )
+    }
+
+    if (screen === 'end') {
+      return (
+        <EndWork
+          status={status}
+          onHome={() => setScreen('home')}
+          onMenu={openMenu}
+        />
+      )
+    }
+
+    if (screen === 'history') {
+      return (
+        <History
+          session={session}
+          onBack={() => setScreen('home')}
+          onMenu={openMenu}
+        />
+      )
+    }
+
+    if (screen === 'leave') {
+      return (
+        <LeaveRequest
+          session={session}
+          onBack={() => setScreen('home')}
+          onMenu={openMenu}
+          onSave={saveAbsence}
+        />
+      )
+    }
+
+    if (screen === 'profile') {
+      return (
+        <Profile
+          session={session}
+          onBack={() => setScreen('home')}
+          onMenu={openMenu}
+          onLogout={logout}
+          onShifts={() => openShifts('profile')}
+          onNotifications={() => setScreen('notifications')}
+          onAbout={() => setScreen('about')}
+          onChangePin={() => setScreen('changePin')}
+        />
+      )
+    }
+
     return (
-      <Home
-        session={session}
+      <ThankYou
         status={status}
-        statusLoading={statusLoading}
-        loading={loading}
-        error={error}
-        successMessage={successMessage}
-        onCloseSuccess={closeSuccessMessage}
-        onCloseError={closeErrorMessage}
-        onStart={startWork}
-        onEnd={endWork}
-        onMenu={openMenu}
-        onShifts={() => openShifts('home')}
-      />
-    )
-  }
-
-  if (screen === 'shifts') {
-    return (
-      <MyShifts
-        session={session}
-        onBack={() => setScreen(shiftsReturn)}
-        onMenu={openMenu}
-      />
-    )
-  }
-
-  if (screen === 'notifications') {
-    return (
-      <NotificationsSettings
-        session={session}
-        onBack={() => setScreen('profile')}
-        onMenu={openMenu}
-      />
-    )
-  }
-
-  if (screen === 'about') {
-    return (
-      <About
-        session={session}
-        onBack={() => setScreen('profile')}
-        onMenu={openMenu}
-      />
-    )
-  }
-
-  if (screen === 'changePin') {
-    return (
-      <ChangePin
-        session={session}
-        onBack={() => setScreen('profile')}
-        onMenu={openMenu}
-      />
-    )
-  }
-
-  if (screen === 'manager') {
-    return (
-      <ManagerHome
-        session={session}
-        onLogout={logout}
-      />
-    )
-  }
-
-  if (screen === 'working') {
-    return (
-      <Working
-        status={status}
-        onEnd={endWork}
         onHome={() => setScreen('home')}
         onMenu={openMenu}
       />
     )
   }
 
-  if (screen === 'break') {
-    return (
-      <Break
-        onBack={() => setScreen('home')}
-        onMenu={openMenu}
-        onEndBreak={() => setScreen('home')}
-      />
-    )
-  }
-
-  if (screen === 'end') {
-    return (
-      <EndWork
-        status={status}
-        onHome={() => setScreen('home')}
-        onMenu={openMenu}
-      />
-    )
-  }
-
-  if (screen === 'history') {
-    return (
-      <History
-        session={session}
-        onBack={() => setScreen('home')}
-        onMenu={openMenu}
-      />
-    )
-  }
-
-  if (screen === 'leave') {
-    return (
-      <LeaveRequest
-        session={session}
-        onBack={() => setScreen('home')}
-        onMenu={openMenu}
-        onSave={saveAbsence}
-      />
-    )
-  }
-
-  if (screen === 'profile') {
-    return (
-      <Profile
-        session={session}
-        onBack={() => setScreen('home')}
-        onMenu={openMenu}
-        onLogout={logout}
-        onShifts={() => openShifts('profile')}
-        onNotifications={() => setScreen('notifications')}
-        onAbout={() => setScreen('about')}
-        onChangePin={() => setScreen('changePin')}
-      />
-    )
-  }
+  const contextValue = useMemo(
+    () => ({ lang: effLang, setLang, t }),
+    [effLang, t],
+  )
 
   return (
-    <ThankYou
-      status={status}
-      onHome={() => setScreen('home')}
-      onMenu={openMenu}
-    />
+    <LanguageContext.Provider value={contextValue}>
+      {renderScreen()}
+    </LanguageContext.Provider>
   )
 }
-

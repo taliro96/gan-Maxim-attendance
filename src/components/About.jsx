@@ -13,13 +13,13 @@ export default function About({ onBack, onMenu }) {
         <div className="about-card">
           <img className="about-logo" src="./logo.png" alt="גן מקסים" />
           <strong className="about-name">נוכחות צוות הגן</strong>
-          <span className="about-kindergarten">גן מקום · בית שטוב לגדול בו</span>
+          <span className="about-kindergarten">גן מקסים · בית שטוב לגדול בו</span>
         </div>
 
         <div className="about-rows">
           <div><span>גרסה</span><strong>{APP_VERSION}</strong></div>
           <div><span>שם האפליקציה</span><strong>נוכחות צוות הגן</strong></div>
-          <div><span>הגן</span><strong>גן מקום</strong></div>
+          <div><span>הגן</span><strong>גן מקסים</strong></div>
         </div>
 
         <p className="about-text">

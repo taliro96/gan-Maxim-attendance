@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
+import { useLang } from '../i18n'
 
 export default function Welcome({ onLogin, loading, error }) {
+  const { lang, setLang, t } = useLang()
   const [code, setCode] = useState('')
   const inputRef = useRef(null)
 
@@ -26,28 +28,28 @@ export default function Welcome({ onLogin, loading, error }) {
         <img
           className="welcome-logo"
           src="./logo.png"
-          alt="גן מקסים"
+          alt={t('kindergartenName')}
         />
 
-        <h1>ברוכה הבאה</h1>
-        <p>נוכחות צוות הגן</p>
+        <h1>{t('welcomeTitle')}</h1>
+        <p>{t('appName')}</p>
 
         <form
           className="personal-code-form"
           onSubmit={submit}
         >
           <div className="personal-code-title">
-            קוד אישי
+            {t('personalCode')}
           </div>
 
           <div className="personal-code-help">
-            הזיני את הקוד האישי שלך
+            {t('enterPin')}
           </div>
 
           <div
             className="personal-code-row"
             onClick={() => inputRef.current?.focus()}
-            aria-label="קוד אישי"
+            aria-label={t('personalCode')}
           >
             {[0, 1, 2, 3].map((index) => (
               <span
@@ -69,18 +71,23 @@ export default function Welcome({ onLogin, loading, error }) {
             inputMode="numeric"
             autoComplete="one-time-code"
             maxLength={4}
-            aria-label="קוד אישי"
+            aria-label={t('personalCode')}
           />
 
           <div className="langs">
             <button
               type="button"
-              className="active"
+              className={lang === 'he' ? 'active' : ''}
+              onClick={() => setLang('he')}
             >
               עברית 🇮🇱
             </button>
 
-            <button type="button">
+            <button
+              type="button"
+              className={lang === 'ru' ? 'active' : ''}
+              onClick={() => setLang('ru')}
+            >
               Русский 🇷🇺
             </button>
           </div>
@@ -90,7 +97,7 @@ export default function Welcome({ onLogin, loading, error }) {
             type="submit"
             disabled={code.length !== 4 || loading}
           >
-            {loading ? 'מתחברת...' : 'אישור'}
+            {loading ? t('connecting') : t('confirm')}
           </button>
 
           {error && (
