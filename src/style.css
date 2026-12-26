@@ -1797,36 +1797,43 @@ input[type="month"] {
   font-weight: 800;
 }
 
+/* Manager tabs: all 5 tabs fit on one row — no horizontal scrolling.
+   Two scroll-based attempts (scrollIntoView, then explicit RTL scroll
+   math) both failed in WebKit RTL: "עובדות" stayed cut off ("עובדו").
+   So the row is now a plain flex row: every button shares the width
+   (flex-basis from its label, shrinking only if needed), small enough
+   to fit a 360px phone. Labels must never truncate or wrap. */
 .manager-tabs {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   margin: 0 16px 16px;
   padding: 4px;
-  /* Trailing padding on the scroll end (the left side in RTL) so the last
-     tabs ("עובדות", "משכורות") can actually be scrolled far enough to be
-     centered and shown in full — without it the row runs out of scroll
-     room and no centering math can reveal them completely. */
-  padding-inline-end: 28px;
   border-radius: 16px;
   background: #edf1f4;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
-.manager-tabs::-webkit-scrollbar { display: none; }
-
 .manager-tabs button {
-  flex: 0 0 auto;
-  min-height: 42px;
-  padding: 0 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 6px;
   border: 0;
   border-radius: 13px;
   background: transparent;
   color: #718397;
   font: inherit;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
+  text-align: center;
+}
+
+@media (max-width: 380px) {
+  .manager-tabs { gap: 3px; }
+  .manager-tabs button {
+    padding: 0 4px;
+    font-size: 12px;
+  }
 }
 
 .manager-tabs button.active {

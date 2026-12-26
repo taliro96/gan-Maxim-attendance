@@ -115,8 +115,6 @@ export default function ManagerHome({ session, onLogout }) {
   const [employerOpen, setEmployerOpen] = useState(false)
   const [employerSaving, setEmployerSaving] = useState(false)
   const toastTimer = useRef(null)
-  const tabsRef = useRef(null)
-  const tabsScrolledOnceRef = useRef(false)
   const payslipSheetRef = useRef(null)
 
   const weekSunday = useMemo(() => addDays(sundayOf(new Date()), weekOffset * 7), [weekOffset])
@@ -239,46 +237,6 @@ export default function ManagerHome({ session, onLogout }) {
     if (tab === 'employees') loadEmployees()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, weekOffset, payrollMonth, summaryMonth])
-
-  // Keep the active manager tab fully visible: center it in the tabs strip
-  // with explicit scroll math. The previous scrollIntoView({ inline:
-  // 'center' }) approach under-scrolled the last tabs in this RTL row on
-  // iOS Safari (WebKit computes the wrong target for RTL scroll containers),
-  // so "עובדות" stayed cut off ("עובדו") even after tapping it twice.
-  // Instead we measure the button's real position and scroll by the exact
-  // delta — direction-agnostic, so it works in RTL and LTR alike.
-  // Instant on first render, smooth on a user tap. Runs after layout
-  // settles (double rAF) and once more shortly after, in case the first
-  // pass ran before the row measured its final size.
-  useEffect(() => {
-    const nav = tabsRef.current
-    if (!nav) return
-    const centerActiveTab = () => {
-      const active = nav.querySelector('button.active')
-      if (!active) return
-      const navRect = nav.getBoundingClientRect()
-      const btnRect = active.getBoundingClientRect()
-      const delta = (btnRect.left + btnRect.width / 2) - (navRect.left + navRect.width / 2)
-      if (Math.abs(delta) < 1) return
-      const maxScroll = nav.scrollWidth - nav.clientWidth
-      if (maxScroll <= 0) return
-      const isRtl = getComputedStyle(nav).direction === 'rtl'
-      const target = isRtl
-        ? Math.max(-maxScroll, Math.min(0, nav.scrollLeft + delta))
-        : Math.max(0, Math.min(maxScroll, nav.scrollLeft + delta))
-      nav.scrollTo({ left: target, behavior: tabsScrolledOnceRef.current ? 'smooth' : 'auto' })
-      tabsScrolledOnceRef.current = true
-    }
-    let raf1 = 0
-    let raf2 = 0
-    const timer = window.setTimeout(centerActiveTab, 120)
-    raf1 = requestAnimationFrame(() => { raf2 = requestAnimationFrame(centerActiveTab) })
-    return () => {
-      cancelAnimationFrame(raf1)
-      cancelAnimationFrame(raf2)
-      window.clearTimeout(timer)
-    }
-  }, [tab])
 
   function shiftFor(employeeId, key) {
     return shifts.find((item) => item.employeeId === employeeId && item.date === key)
@@ -717,7 +675,7 @@ ${clone.outerHTML}
         <button type="button" className="manager-logout" onClick={onLogout}>התנתקות</button>
       </header>
 
-      <nav className="manager-tabs" aria-label="לשוניות ניהול" ref={tabsRef}>
+      <nav className="manager-tabs" aria-label="לשוניות ניהול">
         {[
           ['shifts', 'משמרות'],
           ['today', 'היום'],
