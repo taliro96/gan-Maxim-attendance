@@ -100,6 +100,7 @@ export const translations = {
     delete: 'מחיקה',
     date: 'תאריך',
     note: 'הערה',
+    noteForgottenCheckout: 'נשכחה יציאה — הוזן ידנית',
     start: 'התחלה',
     end: 'סיום',
     startTime: 'שעת התחלה',
@@ -291,6 +292,7 @@ export const translations = {
     delete: 'Удалить',
     date: 'Дата',
     note: 'Примечание',
+    noteForgottenCheckout: 'Выход не отмечен — введено вручную',
     start: 'Начало',
     end: 'Окончание',
     startTime: 'Время начала',
@@ -486,6 +488,20 @@ export function absenceTypeLabel(value, t) {
   if (value === 'מחלה') return t('sick')
   if (value === 'חופשה') return t('vacation')
   return t('absence')
+}
+
+// תצוגה של הערה: הערות מערכתיות (שנוצרות על ידי האפליקציה או נתוני
+// הדמו) מתורגמות לפי השפה; הערות חופשיות שהעובדת הקלידה בעצמה נשארות
+// בדיוק כפי שהוקלדו, באיזו שפה שהוקלדו. המיפוי כאן לפי הטקסט השמור
+// מכסה גם רשומות שכבר נשמרו (למשל ב-localStorage) עם הטקסט העברי.
+const SYSTEM_NOTES = {
+  'נשכחה יציאה — הוזן ידנית': 'noteForgottenCheckout',
+}
+
+export function displayNote(note, t) {
+  if (!note) return note
+  const key = SYSTEM_NOTES[String(note).trim()]
+  return key ? t(key) : note
 }
 
 export const LanguageContext = createContext({

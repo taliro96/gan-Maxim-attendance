@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import BrandHeader from './BrandHeader'
 import { ClockIcon, CalendarXIcon, ShiftsIcon } from './Icons'
-import { useLang, absenceTypeLabel, WEEKDAY_SHORT, fmtMonthYear, fmtFullDate, fmtShortDate } from '../i18n'
+import { useLang, absenceTypeLabel, displayNote, WEEKDAY_SHORT, fmtMonthYear, fmtFullDate, fmtShortDate } from '../i18n'
 
 function isSaturdayKey(key) {
   const parts = String(key || '').split('-').map(Number)
@@ -523,7 +523,7 @@ export default function Home({
                       <>
                         <div className="detail-title"><span>{item.absenceType === 'מחלה' ? '✚' : '☂'}</span><strong>{absenceTypeLabel(item.absenceType, t)}</strong></div>
                         <div className="detail-row"><span>{t('period')}</span><strong>{formatDate(item.from, lang)}{item.to && item.to !== item.from ? ` – ${formatDate(item.to, lang)}` : ''}</strong></div>
-                        {item.note && <div className="detail-note">{item.note}</div>}
+                        {item.note && <div className="detail-note">{displayNote(item.note, t)}</div>}
                       </>
                     ) : (
                       <>
@@ -531,7 +531,7 @@ export default function Home({
                         <div className="detail-row"><span>{t('startTime')}</span><strong>{item.start || '—'}</strong></div>
                         <div className="detail-row"><span>{t('endTime')}</span><strong>{item.end || '—'}</strong></div>
                         <div className="detail-row"><span>{t('total')}</span><strong>{item.total || '—'}</strong></div>
-                        {item.note && <div className="detail-note">{item.note}</div>}
+                        {item.note && <div className="detail-note">{displayNote(item.note, t)}</div>}
                       </>
                     )}
                     <div className="calendar-detail-actions"><button type="button" className="calendar-edit-button" onClick={() => openEdit(item)}>{t('edit')}</button><button type="button" className="calendar-delete-button" onClick={() => requestDelete(item)}>{t('delete')}</button></div>
