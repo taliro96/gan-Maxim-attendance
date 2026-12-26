@@ -142,14 +142,6 @@ function currentMonthKey() {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}`
 }
 
-// תאריך אישור (ISO) לתצוגה: DD/MM/YYYY.
-function formatConfirmedDate(iso) {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  return new Intl.DateTimeFormat('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)
-}
-
 function emptyEmployeeForm() {
   return {
     id: null,
@@ -183,12 +175,17 @@ export default function ManagerHome({ session, onLogout }) {
   const [overview, setOverview] = useState(null)
   const [overviewDate, setOverviewDate] = useState('')
   const [overviewSaturday, setOverviewSaturday] = useState(false)
+  const [overviewClosedDay, setOverviewClosedDay] = useState(false)
+  const [overviewClosedReason, setOverviewClosedReason] = useState('')
+  // ימים סגורים שהמנהל מגדיר (חגים, חופשות) — מתנהגים כמו שבת.
+  const [closedDays, setClosedDays] = useState([])
+  const [closedDayDate, setClosedDayDate] = useState('')
+  const [closedDayReason, setClosedDayReason] = useState('')
+  const [closedDaySaving, setClosedDaySaving] = useState(false)
   const [payroll, setPayroll] = useState(null)
   const [payrollMonth, setPayrollMonth] = useState(currentMonthKey)
   const [summary, setSummary] = useState(null)
   const [summaryMonth, setSummaryMonth] = useState(currentMonthKey)
-  // מצב אישור שעות חודשי לכל עובדת בחודש המוצג (מזהה עובדת -> סטטוס).
-  const [confirmations, setConfirmations] = useState({})
   const [expandedSummary, setExpandedSummary] = useState({})
   // אינדקס השבוע המוצג בימי הנוכחות של כל עובדת בסיכום (שבוע אחד בכל פעם).
   const [summaryWeekIndex, setSummaryWeekIndex] = useState({})
@@ -243,16 +240,18 @@ export default function ManagerHome({ session, onLogout }) {
   async function loadBoard() {
     setLoading(true)
     try {
-      const [rosterResult, shiftsResult] = await Promise.all([
+      const [rosterResult, shiftsResult, closedResult] = await Promise.all([
         api('getRoster', { session: session.session }),
         api('getShifts', {
           session: session.session,
           from: dateKey(weekDays[0]),
           to: dateKey(weekDays[4]),
         }),
+        api('getClosedDays', { session: session.session }),
       ])
       setRoster(rosterResult.employees || [])
       setShifts(shiftsResult.shifts || [])
+      setClosedDays(closedResult.closedDays || [])
     } catch {
       showToast('לא ניתן לטעון את נתוני המשמרות', 'error')
     } finally {
@@ -267,6 +266,8 @@ export default function ManagerHome({ session, onLogout }) {
       setOverview(result.overview || [])
       setOverviewDate(result.date || '')
       setOverviewSaturday(Boolean(result.isSaturday))
+      setOverviewClosedDay(Boolean(result.isClosedDay))
+      setOverviewClosedReason(result.closedReason || '')
     } catch {
       showToast('לא ניתן לטעון את נוכחות היום', 'error')
     } finally {
@@ -293,16 +294,8 @@ export default function ManagerHome({ session, onLogout }) {
   async function loadSummary(month) {
     setLoading(true)
     try {
-      const [result, confirmationsResult] = await Promise.all([
-        api('getEmployeeSummary', { session: session.session, month }),
-        api('getConfirmations', { session: session.session, month }),
-      ])
+      const result = await api('getEmployeeSummary', { session: session.session, month })
       setSummary(result)
-      const map = {}
-      for (const item of confirmationsResult.confirmations || []) {
-        map[item.employeeId] = item
-      }
-      setConfirmations(map)
     } catch {
       showToast('לא ניתן לטעון את סיכום העובדות', 'error')
     } finally {
@@ -366,6 +359,10 @@ export default function ManagerHome({ session, onLogout }) {
   }
 
   async function cycleShift(employeeId, key) {
+    if (closedDays.some((item) => item.date === key)) {
+      showToast('ביום סגור לא ניתן לשבץ משמרת', 'error')
+      return
+    }
     const current = shiftFor(employeeId, key)
     const currentIndex = KIND_ORDER.indexOf(current ? current.kind : null)
     const nextKind = KIND_ORDER[(currentIndex + 1) % KIND_ORDER.length]
@@ -396,6 +393,42 @@ export default function ManagerHome({ session, onLogout }) {
       showToast('נשמר ✓')
     } catch {
       showToast('לא ניתן לשמור את המשמרת', 'error')
+    }
+  }
+
+  // הוספת יום סגור (חג, חופשה). שבת כבר סגורה תמיד, ויום שכבר
+  // מוגדר כסגור לא מתווסף שוב — השרת מחזיר INVALID_CLOSED_DAY.
+  async function addClosedDay(event) {
+    event.preventDefault()
+    if (!closedDayDate || closedDaySaving) return
+    setClosedDaySaving(true)
+    try {
+      const result = await api('addClosedDay', {
+        session: session.session,
+        date: closedDayDate,
+        reason: closedDayReason,
+      })
+      setClosedDays((list) => [...list, result.closedDay].sort((a, b) => String(a.date).localeCompare(String(b.date))))
+      setClosedDayDate('')
+      setClosedDayReason('')
+      showToast('יום סגור נוסף ✓')
+    } catch {
+      showToast('לא ניתן להוסיף את היום — בדקי שהתאריך תקין, לא שבת, ולא יום שכבר סגור', 'error')
+    } finally {
+      setClosedDaySaving(false)
+    }
+  }
+
+  async function deleteClosedDay(closedDayId) {
+    try {
+      await api('deleteClosedDay', {
+        session: session.session,
+        closedDayId,
+      })
+      setClosedDays((list) => list.filter((item) => item.id !== closedDayId))
+      showToast('היום הסגור הוסר ✓')
+    } catch {
+      showToast('לא ניתן להסיר את היום הסגור', 'error')
     }
   }
 
@@ -887,6 +920,20 @@ ${clone.outerHTML}
                 {weekDays.map((day) => {
                   const key = dateKey(day)
                   const shift = shiftFor(employee.id, key)
+                  const isClosed = closedDays.some((item) => item.date === key)
+                  if (isClosed) {
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className="shift-board-cell closed"
+                        disabled
+                        aria-label={`יום סגור ב-${formatDay(day)}`}
+                      >
+                        סגור
+                      </button>
+                    )
+                  }
                   return (
                     <button
                       key={key}
@@ -909,6 +956,54 @@ ${clone.outerHTML}
             <span><i className="shift-kind-badge kind-afternoon" /> צהריים</span>
           </div>
           <p className="shifts-note">בשישי ובשבת הגן סגור — אין משמרות.</p>
+
+          <section className="closed-days-card" aria-label="ימים סגורים">
+            <h3>ימים סגורים</h3>
+            <p className="closed-days-hint">
+              חגים וימי חופשה של הגן. ביום סגור אי אפשר להזין עבודה או לשבץ משמרת — בדיוק כמו בשבת.
+              רשומות שכבר נשמרו בתאריך הזה לא נמחקות.
+            </p>
+            <form className="closed-days-form" onSubmit={addClosedDay}>
+              <label>
+                תאריך
+                <input type="date" value={closedDayDate} onChange={(event) => setClosedDayDate(event.target.value)} required />
+              </label>
+              <label>
+                סיבה (אופציונלי)
+                <input
+                  type="text"
+                  value={closedDayReason}
+                  placeholder="למשל: חג, חופשת חנוכה"
+                  onChange={(event) => setClosedDayReason(event.target.value)}
+                />
+              </label>
+              <button type="submit" disabled={closedDaySaving || !closedDayDate}>
+                {closedDaySaving ? 'מוסיף…' : 'הוספת יום סגור'}
+              </button>
+            </form>
+            {closedDays.length === 0 ? (
+              <p className="closed-days-empty">אין ימים סגורים מוגדרים.</p>
+            ) : (
+              <ul className="closed-days-list">
+                {closedDays.map((item) => (
+                  <li key={item.id}>
+                    <span>
+                      <strong>{formatDateLong(item.date)}</strong>
+                      {item.reason ? ` — ${item.reason}` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      className="closed-days-delete"
+                      onClick={() => deleteClosedDay(item.id)}
+                      aria-label={`מחיקת יום סגור ב-${formatDateLong(item.date)}`}
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </section>
       )}
 
@@ -919,6 +1014,9 @@ ${clone.outerHTML}
           </h2>
           {overviewSaturday && (
             <div className="saturday-note">היום שבת — הגן סגור</div>
+          )}
+          {overviewClosedDay && !overviewSaturday && (
+            <div className="saturday-note">היום יום סגור — הגן סגור{overviewClosedReason ? ` — ${overviewClosedReason}` : ''}</div>
           )}
           <div className="today-list">
             {(overview || []).map((item) => (
@@ -994,17 +1092,6 @@ ${clone.outerHTML}
                   <div><span>ימי חופשה</span><strong>{employee.vacationDays}</strong></div>
                   <div><span>ימי מחלה</span><strong>{employee.sickDays}</strong></div>
                 </div>
-                {(() => {
-                  const confirmation = confirmations[employee.employeeId]
-                  const confirmed = confirmation?.status === 'confirmed'
-                  return (
-                    <div className={`summary-confirmation ${confirmed ? 'confirmed' : 'pending'}`}>
-                      {confirmed
-                        ? `אישור שעות: אושר ✓ · ${formatConfirmedDate(confirmation.confirmedAt)}`
-                        : 'אישור שעות: ממתין לאישור'}
-                    </div>
-                  )
-                })()}
                 <button
                   type="button"
                   className="summary-toggle"

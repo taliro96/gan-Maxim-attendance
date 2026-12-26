@@ -227,6 +227,8 @@ export default function App() {
         setError(t('alreadyStarted'))
       } else if (requestError.message === 'NO_WORK_SATURDAY') {
         setError(t('noWorkSaturday'))
+      } else if (requestError.message === 'NO_WORK_CLOSED_DAY') {
+        setError(t('noWorkClosedDay'))
       } else {
         setError(
           requestError.message === 'SESSION_EXPIRED'

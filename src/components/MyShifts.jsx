@@ -37,6 +37,7 @@ function weekRange(sunday, lang) {
 export default function MyShifts({ session, onBack, onMenu }) {
   const { lang, t } = useLang()
   const [shifts, setShifts] = useState([])
+  const [closedDays, setClosedDays] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   // 0 = השבוע הנוכחי, 1 = שבוע הבא, -1 = שבוע שעבר, וכך הלאה.
@@ -63,6 +64,7 @@ export default function MyShifts({ session, onBack, onMenu }) {
           to,
         })
         setShifts(Array.isArray(result.shifts) ? result.shifts : [])
+        setClosedDays(Array.isArray(result.closedDays) ? result.closedDays : [])
       } catch {
         setError(t('cannotLoadShifts'))
       } finally {
@@ -77,6 +79,12 @@ export default function MyShifts({ session, onBack, onMenu }) {
     for (const shift of shifts) map.set(shift.date, shift)
     return map
   }, [shifts])
+
+  const closedByDate = useMemo(() => {
+    const map = new Map()
+    for (const day of closedDays) map.set(day.date, day)
+    return map
+  }, [closedDays])
 
   return (
     <main className="screen app-screen">
@@ -126,13 +134,18 @@ export default function MyShifts({ session, onBack, onMenu }) {
                 const day = addDays(sunday, weekday)
                 const key = dateKey(day)
                 const shift = byDate.get(key)
+                const closed = closedByDate.get(key)
                 return (
                   <div className="shift-row" key={key}>
                     <div className="shift-day">
                       <strong>{WEEKDAY_LONG[lang][weekday]}</strong>
                       <span>{fmtDayMonth(day, lang)}</span>
                     </div>
-                    {shift ? (
+                    {closed ? (
+                      <span className="shift-kind-badge kind-closed">
+                        {t('closed')}{closed.reason ? ` · ${closed.reason}` : ''}
+                      </span>
+                    ) : shift ? (
                       <span className={`shift-kind-badge kind-${shift.kind}`}>
                         {KIND_LABELS[shift.kind] || shift.kind}
                       </span>

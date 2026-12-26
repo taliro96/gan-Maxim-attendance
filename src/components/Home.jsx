@@ -155,13 +155,11 @@ export default function Home({
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleteSaving, setDeleteSaving] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  // ימים סגורים שהמנהל הגדיר (חגים, חופשות) — מתנהגים כמו שבת.
+  const [closedDays, setClosedDays] = useState([])
   // מאיפה נפתח טופס העריכה: 'home' = מהכפתורים בעמוד הבית,
   // 'day' = מתוך גיליון היום. קובע לאן חוזרים בביטול/שמירה.
   const [editorReturn, setEditorReturn] = useState('day')
-  // אישור שעות חודשי: מצב אישור לחודשים סגורים שיש בהם דיווחים.
-  const [confirmations, setConfirmations] = useState([])
-  const [confirmSaving, setConfirmSaving] = useState(false)
-  const [confirmError, setConfirmError] = useState('')
 
   async function loadHistory() {
     if (!session?.session) return
@@ -172,7 +170,6 @@ export default function Home({
       const next = Array.isArray(result.history) ? result.history : []
       setHistory(next)
       if (!next.length && history.length) setHistoryError(t('noRecordsFromServer'))
-      await loadConfirmations()
     } catch (requestError) {
       setHistoryError(requestError.message === 'SESSION_EXPIRED' ? t('sessionExpired') : t('cannotLoadCalendar'))
     } finally {
@@ -180,50 +177,27 @@ export default function Home({
     }
   }
 
-  // מצב אישור לחודשים סגורים (יש בהם דיווחים). נטען עם ההיסטוריה,
-  // כדי שעריכת דיווח בחודש שאושר תעדכן מיד את הכרטיס ל"ממתין".
-  async function loadConfirmations() {
-    if (!session?.session) return
-    try {
-      const result = await api('getMyConfirmations', { session: session.session, employeeId: session.employeeId })
-      setConfirmations(Array.isArray(result.confirmations) ? result.confirmations : [])
-    } catch {
-      // מצב האישור לא נטען — לא חוסם את המסך, הכרטיס פשוט לא יופיע.
-      setConfirmations([])
-    }
-  }
-
-  async function confirmDisplayedMonth(monthKey) {
-    if (!monthKey || confirmSaving) return
-    setConfirmSaving(true)
-    setConfirmError('')
-    try {
-      await api('confirmMonth', { session: session.session, employeeId: session.employeeId, month: monthKey })
-      await loadConfirmations()
-    } catch (requestError) {
-      setConfirmError(requestError.message === 'INVALID_MONTH' ? t('monthNotClosed') : t('cannotConfirmHours'))
-    } finally {
-      setConfirmSaving(false)
-    }
-  }
-
-  function jumpToMonth(monthKey) {
-    const [yearValue, monthValue] = monthKey.split('-').map(Number)
-    if (!yearValue || !monthValue) return
-    setMonthDate(new Date(yearValue, monthValue - 1, 1))
-    setSelectedDay(null)
-    setEditor(null)
-    setEditorReturn('day')
-  }
-
   useEffect(() => { loadHistory() }, [session?.session, session?.employeeId])
   useEffect(() => { if (successMessage) loadHistory() }, [successMessage])
   useEffect(() => { if (status?.start || status?.end) loadHistory() }, [status?.start, status?.end])
+
+  async function loadClosedDays() {
+    if (!session?.session) return
+    try {
+      const result = await api('getClosedDays', { session: session.session })
+      setClosedDays(Array.isArray(result.closedDays) ? result.closedDays : [])
+    } catch {
+      setClosedDays([])
+    }
+  }
+
+  useEffect(() => { loadClosedDays() }, [session?.session, session?.employeeId])
 
   const year = monthDate.getFullYear()
   const monthIndex = monthDate.getMonth()
   const todayKey = dateKey(now.getFullYear(), now.getMonth(), now.getDate())
   const recordsByDay = useMemo(() => getRecordsByDay(history), [history])
+  const closedDaysMap = useMemo(() => new Map(closedDays.map((item) => [item.date, item.reason || ''])), [closedDays])
   const cells = useMemo(() => buildCalendar(year, monthIndex), [year, monthIndex])
   const monthAttendance = useMemo(() => {
     const keys = new Set()
@@ -245,12 +219,8 @@ export default function Home({
   const working = Boolean(status?.start && !status?.end)
   const todayIsSaturday = now.getDay() === 6
   const selectedIsSaturday = selectedDay ? isSaturdayKey(selectedDay) : false
-  // החודש המוצג מול החודש הנוכחי: חודש "סגור" הוא כל חודש שקדם לנוכחי.
-  const displayedMonthKey = `${year}-${pad(monthIndex + 1)}`
-  const currentMonthKey = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`
-  const displayedConfirmation = confirmations.find((item) => item.month === displayedMonthKey)
-  // החודש הסגור האחרון שממתין לאישור (הרשימה ממוינת מהחדש לישן).
-  const latestPending = confirmations.find((item) => item.status === 'pending')
+  const todayIsClosed = closedDaysMap.has(todayKey)
+  const selectedIsClosed = selectedDay ? closedDaysMap.has(selectedDay) : false
 
   function moveMonth(offset) {
     setMonthDate(current => new Date(current.getFullYear(), current.getMonth() + offset, 1))
@@ -379,7 +349,9 @@ export default function Home({
       setEditorError(
         requestError.message === 'NO_WORK_SATURDAY'
           ? t('noWorkSaturdaySave')
-          : requestError.message || t('cannotSaveReport'),
+          : requestError.message === 'NO_WORK_CLOSED_DAY'
+            ? t('closedDaySave')
+            : requestError.message || t('cannotSaveReport'),
       )
     } finally {
       setEditorSaving(false)
@@ -402,7 +374,7 @@ export default function Home({
               type="button"
               className="start-work-button"
               onClick={onStart}
-              disabled={loading || statusLoading || todayIsSaturday}
+              disabled={loading || statusLoading || todayIsSaturday || todayIsClosed}
             >
               <span className="play-icon" aria-hidden="true">▶</span>
               {loading ? t('starting') : t('startWork')}
@@ -430,6 +402,10 @@ export default function Home({
           <div className="saturday-note">{t('saturdayClosedNote')}</div>
         )}
 
+        {todayIsClosed && !todayIsSaturday && (
+          <div className="saturday-note">{t('closedDayNote')}{closedDaysMap.get(todayKey) ? ` — ${closedDaysMap.get(todayKey)}` : ''}</div>
+        )}
+
         <div className="home-action-cards">
           <button type="button" className="home-action-card manual" onClick={openNewManualToday}>
             <ClockIcon />
@@ -442,17 +418,6 @@ export default function Home({
             <span className="home-action-plus" aria-hidden="true">+</span>
           </button>
         </div>
-
-        {latestPending && displayedMonthKey !== latestPending.month && (
-          <button
-            type="button"
-            className="confirm-banner"
-            onClick={() => jumpToMonth(latestPending.month)}
-          >
-            <span>✓ {t('confirmMonthBanner', { month: fmtMonthYear(new Date(Number(latestPending.month.slice(0, 4)), Number(latestPending.month.slice(5, 7)) - 1, 1), lang) })}</span>
-            <strong>{t('viewAndConfirm')} ›</strong>
-          </button>
-        )}
 
         <button type="button" className="home-shifts-button" onClick={onShifts}>
           <ShiftsIcon /> {t('myShifts')}
@@ -486,37 +451,6 @@ export default function Home({
           </div>
         </section>
 
-        {displayedMonthKey < currentMonthKey && displayedConfirmation && (
-          <section className="confirm-card" aria-label={t('confirmMonthTitle')}>
-            <h2>{t('confirmMonthTitle')} · {fmtMonthYear(monthDate, lang)}</h2>
-            <div className="confirm-stats">
-              <div><strong>{monthAttendance.days}</strong><small>{t('workDays')}</small></div>
-              <div><strong>{formatMinutes(monthAttendance.totalMinutes)}</strong><small>{t('workHours')}</small></div>
-              <div><strong>{vacationDays}</strong><small>{t('vacationDays')}</small></div>
-              <div><strong>{sickDays}</strong><small>{t('sickDays')}</small></div>
-            </div>
-            {displayedConfirmation.status === 'confirmed' ? (
-              <div className="confirm-done">
-                <strong>{t('hoursConfirmedTitle')}</strong>
-                <span>{t('confirmedOn', { date: fmtShortDate(String(displayedConfirmation.confirmedAt || '').slice(0, 10), lang) })}</span>
-              </div>
-            ) : (
-              <>
-                <p>{t('confirmMonthReview')}</p>
-                {confirmError && <div className="calendar-editor-error">{confirmError}</div>}
-                <button
-                  type="button"
-                  className="confirm-button"
-                  onClick={() => confirmDisplayedMonth(displayedMonthKey)}
-                  disabled={confirmSaving}
-                >
-                  {confirmSaving ? t('confirmingHours') : t('confirmHoursButton')}
-                </button>
-              </>
-            )}
-          </section>
-        )}
-
         <section className="calendar-shell" aria-label={t('monthlyCalendar')}>
           <div className="calendar-month-header">
             <button type="button" className="calendar-arrow" onClick={() => moveMonth(-1)} aria-label={t('prevMonth')}>‹</button>
@@ -535,19 +469,21 @@ export default function Home({
               const isToday = cell.key === todayKey
               const isSelected = cell.key === selectedDay
               const isSaturday = isSaturdayKey(cell.key)
+              const isClosed = closedDaysMap.has(cell.key)
               return (
                 <button
                   key={cell.key}
                   type="button"
-                  className={`calendar-day ${cell.outside ? 'outside' : ''} ${kind} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''} ${isSaturday ? 'saturday' : ''}`}
+                  className={`calendar-day ${cell.outside ? 'outside' : ''} ${kind} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''} ${isSaturday ? 'saturday' : ''} ${isClosed ? 'closed' : ''}`}
                   onClick={() => openDay(cell.key)}
                 >
                   <span className="calendar-day-number">{cell.day}</span>
                   {isSaturday && !cell.outside && <span className="calendar-day-closed">{t('closed')}</span>}
-                  {!isSaturday && kind === 'attendance' && <span className="calendar-day-dot attendance" />}
-                  {!isSaturday && kind === 'none' && !cell.outside && <span className="calendar-day-dot none" />}
-                  {!isSaturday && kind === 'vacation' && <span className="calendar-day-symbol vacation">☂</span>}
-                  {!isSaturday && kind === 'sick' && <span className="calendar-day-symbol sick">✚</span>}
+                  {isClosed && !cell.outside && <span className="calendar-day-closed">{t('closed')}</span>}
+                  {!isSaturday && !isClosed && kind === 'attendance' && <span className="calendar-day-dot attendance" />}
+                  {!isSaturday && !isClosed && kind === 'none' && !cell.outside && <span className="calendar-day-dot none" />}
+                  {!isSaturday && !isClosed && kind === 'vacation' && <span className="calendar-day-symbol vacation">☂</span>}
+                  {!isSaturday && !isClosed && kind === 'sick' && <span className="calendar-day-symbol sick">✚</span>}
                 </button>
               )
             })}
@@ -559,6 +495,7 @@ export default function Home({
             <span><i className="legend-symbol sick">✚</i> {t('legendSick')}</span>
             <span><i className="legend-dot none" /> {t('legendNoReport')}</span>
             <span><i className="legend-dot saturday" /> {t('legendSaturdayClosed')}</span>
+            <span><i className="legend-dot closed" /> {t('legendClosedDay')}</span>
           </div>
           {historyLoading && <div className="calendar-loading">{t('loadingHistory')}</div>}
           {!historyLoading && historyError && <div className="calendar-loading">{historyError}</div>}
@@ -631,8 +568,11 @@ export default function Home({
                 {selectedIsSaturday && (
                   <div className="saturday-note">{t('saturdayDayNote')}</div>
                 )}
+                {selectedIsClosed && !selectedIsSaturday && (
+                  <div className="saturday-note">{t('closedDayDayNote')}{closedDaysMap.get(selectedDay) ? ` — ${closedDaysMap.get(selectedDay)}` : ''}</div>
+                )}
                 <div className="calendar-add-actions">
-                  <button type="button" className="calendar-add-button hours" onClick={openNewManual} disabled={selectedIsSaturday}>{t('addHours')}</button>
+                  <button type="button" className="calendar-add-button hours" onClick={openNewManual} disabled={selectedIsSaturday || selectedIsClosed}>{t('addHours')}</button>
                   <button type="button" className="calendar-add-button absence" onClick={openNewAbsence}>{t('addAbsence')}</button>
                 </div>
               </>
@@ -652,6 +592,9 @@ export default function Home({
                     {isSaturdayKey(editor.data.date) && (
                       <div className="calendar-editor-error">{t('noWorkSaturdayDate')}</div>
                     )}
+                    {closedDaysMap.has(editor.data.date) && (
+                      <div className="calendar-editor-error">{t('closedDayDate')}</div>
+                    )}
                   </>
                 ) : (
                   <>
@@ -664,7 +607,7 @@ export default function Home({
                   </>
                 )}
                 {editorError && <div className="calendar-editor-error">{editorError}</div>}
-                <div className="calendar-editor-actions"><button type="button" onClick={closeEditor}>{t('cancel')}</button><button type="submit" disabled={editorSaving || (editor.mode === 'manual' && isSaturdayKey(editor.data.date))}>{editorSaving ? t('saving') : t('save')}</button></div>
+                <div className="calendar-editor-actions"><button type="button" onClick={closeEditor}>{t('cancel')}</button><button type="submit" disabled={editorSaving || (editor.mode === 'manual' && (isSaturdayKey(editor.data.date) || closedDaysMap.has(editor.data.date)))}>{editorSaving ? t('saving') : t('save')}</button></div>
               </form>
             )}
           </section>
