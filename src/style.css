@@ -2841,6 +2841,71 @@ input[type="month"] {
 
 .summary-empty { margin: 4px 0 0; color: #77716b; text-align: center; font-size: 13px; }
 
+/* שורת תמצית ברשימת סיכום העובדות — לחיצה פותחת את פרטי העובדת. */
+.summary-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 13px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, .94);
+  box-shadow: 0 9px 28px rgba(61, 51, 42, .06);
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  cursor: pointer;
+}
+
+.summary-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.summary-row-main strong { color: #173456; font-size: 17px; }
+
+.summary-row-main small { color: #77716b; font-size: 12px; }
+
+.summary-row-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.summary-row-tag {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.summary-row-tag.pending { background: #fff0e4; color: #b25e09; }
+
+.summary-row-tag.confirmed { background: #e2f6ea; color: #1e815c; }
+
+.summary-row-chevron { color: #9a938b; font-size: 20px; font-weight: 900; }
+
+/* מסך פרטי עובדת בסיכום (נפתח בלחיצה על שורה). */
+.summary-detail { display: flex; flex-direction: column; gap: 12px; }
+
+.summary-back {
+  align-self: flex-start;
+  padding: 6px 2px;
+  border: 0;
+  background: none;
+  color: #173456;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
 /* =========================================================
    ניהול עובדות (מנהל)
    ========================================================= */

@@ -47,6 +47,11 @@ function formatDay(date) {
   return new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'numeric' }).format(date)
 }
 
+// תאריך מלא עם שנה: "21.12.2026".
+function formatDateFull(date) {
+  return new Intl.DateTimeFormat('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)
+}
+
 function isDateClosed(closedDays, key) {
   return (closedDays || []).some((item) => {
     const from = String(item.from || item.date || '')
@@ -259,7 +264,8 @@ export default function ManagerHome({ session, onLogout }) {
   const [summaryMonth, setSummaryMonth] = useState(currentMonthKey)
   // מצב אישור שעות חודשי לכל עובדת בחודש המוצג (מזהה עובדת -> סטטוס).
   const [confirmations, setConfirmations] = useState({})
-  const [expandedSummary, setExpandedSummary] = useState({})
+  // העובדת שנפתחה לפרטים בסיכום (מזהה או null — null = רשימת תמצית).
+  const [selectedSummaryEmployee, setSelectedSummaryEmployee] = useState(null)
   // אינדקס השבוע המוצג בימי הנוכחות של כל עובדת בסיכום (שבוע אחד בכל פעם).
   const [summaryWeekIndex, setSummaryWeekIndex] = useState({})
   const [employees, setEmployees] = useState([])
@@ -441,9 +447,10 @@ export default function ManagerHome({ session, onLogout }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, weekOffset, payrollMonth, summaryMonth])
 
-  // מעבר חודש בסיכום מאפס את בחירת השבוע לכל עובדת.
+  // מעבר חודש בסיכום מאפס את בחירת השבוע לכל עובדת וסוגר פרטי עובדת פתוחים.
   useEffect(() => {
     setSummaryWeekIndex({})
+    setSelectedSummaryEmployee(null)
   }, [summaryMonth])
 
   function shiftFor(employeeId, key) {
@@ -607,10 +614,6 @@ export default function ManagerHome({ session, onLogout }) {
     } catch {
       showToast('לא ניתן להסיר את היום הסגור', 'error')
     }
-  }
-
-  function toggleSummary(employeeId) {
-    setExpandedSummary((current) => ({ ...current, [employeeId]: !current[employeeId] }))
   }
 
   // אינדקס השבוע המוצג לעובדת בסיכום. ברירת מחדל: השבוע הנוכחי,
@@ -1036,7 +1039,8 @@ ${clone.outerHTML}
     showToast('התלוש הורד כקובץ ✓ — פתחי אותו בספארי כדי להדפיס או לשמור כ-PDF')
   }
 
-  const weekTitle = `${formatDay(weekDays[0])}–${formatDay(weekDays[4])} ${new Intl.DateTimeFormat('he-IL', { month: 'long', year: 'numeric' }).format(weekDays[0])}`
+  // כותרת טאב המשמרות: טווח תאריכי השבוע המוצג, תאריך מלא כולל שנה.
+  const weekTitle = `${formatDateFull(weekDays[0])} – ${formatDateFull(weekDays[4])}`
 
   return (
     <main className="screen app-screen manager-screen">
@@ -1290,7 +1294,7 @@ ${clone.outerHTML}
       {!loading && tab === 'today' && (
         <section className="page-content manager-content">
           <h2 className="manager-section-title">
-            נוכחות היום · {overviewDate ? new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${overviewDate}T12:00:00`)) : ''}
+            {overviewDate ? new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${overviewDate}T12:00:00`)) : ''}
           </h2>
           {overviewSaturday && (
             <div className="saturday-note">היום שבת — הגן סגור</div>
@@ -1329,147 +1333,173 @@ ${clone.outerHTML}
 
       {!loading && tab === 'summary' && summary && (
         <section className="page-content manager-content">
-          <div className="manager-week-nav">
-            <button type="button" onClick={() => setSummaryMonth((value) => shiftMonth(value, -1))} aria-label="חודש קודם">‹</button>
-            <h2>סיכום עובדות · {monthTitle(summary.month)}</h2>
-            <button type="button" onClick={() => setSummaryMonth((value) => shiftMonth(value, 1))} aria-label="חודש הבא">›</button>
-          </div>
-
-          <div className="export-row">
-            <button type="button" className="payroll-csv-button" onClick={() => downloadAllHoursExcel(false)}>
-              ייצוא סיכום שעות — כל העובדות (Excel)
-            </button>
-            <button type="button" className="payroll-share-button" onClick={() => downloadAllHoursExcel(true)}>
-              שיתוף (Excel)
-            </button>
-          </div>
-
-          <div className="summary-list">
-            {summary.employees.map((employee) => {
-              // שבוע אחד בכל פעם — לעולם לא רשימה אינסופית של ימים.
-              const weekIndex = summaryWeekIndexFor(employee.employeeId)
-              const week = summaryWeeks[weekIndex]
-              const weekStart = week ? dateKey(week.sunday) : ''
-              const weekEnd = week ? dateKey(week.saturday) : ''
-              const weekRecords = week
-                ? employee.attendance.filter(
-                  (record) => record.date >= weekStart && record.date <= weekEnd,
-                )
-                : []
-              const weekAbsences = week
-                ? employee.absences.filter(
-                  (absence) => absence.from <= weekEnd && absence.to >= weekStart,
-                )
-                : []
-              return (
-              <article className="summary-card" key={employee.employeeId}>
-                <div className="summary-card-head">
-                  <strong>{employee.name}</strong>
-                  <span className="summary-hours">{formatHours(employee.totalHours)} שעות</span>
-                </div>
-                <div className="summary-stats">
-                  <div><span>ימי עבודה</span><strong>{employee.daysWorked}</strong></div>
-                  <div><span>ימי חופשה</span><strong>{employee.vacationDays}</strong></div>
-                  <div><span>ימי מחלה</span><strong>{employee.sickDays}</strong></div>
-                </div>
-                {(() => {
-                  const confirmation = confirmations[employee.employeeId]
-                  const confirmed = confirmation?.status === 'confirmed'
-                  return (
+          {selectedSummaryEmployee ? (
+            <div className="summary-detail">
+              <button
+                type="button"
+                className="summary-back"
+                onClick={() => setSelectedSummaryEmployee(null)}
+              >
+                ‹ חזרה לסיכום
+              </button>
+              {(() => {
+                const employee = summary.employees.find((item) => item.employeeId === selectedSummaryEmployee)
+                if (!employee) return null
+                // שבוע אחד בכל פעם — לעולם לא רשימה אינסופית של ימים.
+                const weekIndex = summaryWeekIndexFor(employee.employeeId)
+                const week = summaryWeeks[weekIndex]
+                const weekStart = week ? dateKey(week.sunday) : ''
+                const weekEnd = week ? dateKey(week.saturday) : ''
+                const weekRecords = week
+                  ? employee.attendance.filter(
+                    (record) => record.date >= weekStart && record.date <= weekEnd,
+                  )
+                  : []
+                const weekAbsences = week
+                  ? employee.absences.filter(
+                    (absence) => absence.from <= weekEnd && absence.to >= weekStart,
+                  )
+                  : []
+                const confirmation = confirmations[employee.employeeId]
+                const confirmed = confirmation?.status === 'confirmed'
+                return (
+                  <article className="summary-card">
+                    <div className="summary-card-head">
+                      <strong>{employee.name}</strong>
+                      <span className="summary-hours">{formatHours(employee.totalHours)} שעות</span>
+                    </div>
+                    <div className="summary-stats">
+                      <div><span>ימי עבודה</span><strong>{employee.daysWorked}</strong></div>
+                      <div><span>ימי חופשה</span><strong>{employee.vacationDays}</strong></div>
+                      <div><span>ימי מחלה</span><strong>{employee.sickDays}</strong></div>
+                    </div>
                     <div className={`summary-confirmation ${confirmed ? 'confirmed' : 'pending'}`}>
                       {confirmed
                         ? `אישור שעות: אושר ✓ · ${formatConfirmedDate(confirmation.confirmedAt)}`
                         : 'אישור שעות: ממתין לאישור'}
                     </div>
-                  )
-                })()}
-                <button
-                  type="button"
-                  className="summary-toggle"
-                  onClick={() => toggleSummary(employee.employeeId)}
-                  aria-expanded={Boolean(expandedSummary[employee.employeeId])}
-                >
-                  {expandedSummary[employee.employeeId] ? 'הסתרת ימי נוכחות ▴' : `הצגת ימי נוכחות (${employee.attendance.length}) ▾`}
+                    <div className="summary-days">
+                      <nav className="shifts-week-nav" aria-label="ימי נוכחות לפי שבוע">
+                        <button
+                          type="button"
+                          className="week-nav-btn"
+                          onClick={() => setSummaryWeekIndex((prev) => ({
+                            ...prev,
+                            [employee.employeeId]: Math.max(weekIndex - 1, 0),
+                          }))}
+                          aria-label="שבוע קודם"
+                          disabled={weekIndex <= 0}
+                        >
+                          ‹
+                        </button>
+                        <h2>{week ? weekRangeLabel(week.sunday, week.saturday) : ''}</h2>
+                        <button
+                          type="button"
+                          className="week-nav-btn"
+                          onClick={() => setSummaryWeekIndex((prev) => ({
+                            ...prev,
+                            [employee.employeeId]: Math.min(weekIndex + 1, summaryWeeks.length - 1),
+                          }))}
+                          aria-label="שבוע הבא"
+                          disabled={weekIndex >= summaryWeeks.length - 1}
+                        >
+                          ›
+                        </button>
+                      </nav>
+                      {summary.month === currentMonthKey() && summaryCurrentWeekIndex >= 0 && weekIndex !== summaryCurrentWeekIndex && (
+                        <button
+                          type="button"
+                          className="current-week-btn"
+                          onClick={() => setSummaryWeekIndex((prev) => ({
+                            ...prev,
+                            [employee.employeeId]: summaryCurrentWeekIndex,
+                          }))}
+                        >
+                          השבוע הנוכחי
+                        </button>
+                      )}
+                      {weekRecords.length === 0 && weekAbsences.length === 0 && (
+                        <p className="summary-empty">אין דיווחי נוכחות בשבוע זה</p>
+                      )}
+                      {weekRecords.map((record) => (
+                        <div className="summary-day" key={record.id}>
+                          <span>{formatDateLong(record.date)}</span>
+                          <strong>{record.start || '—'} – {record.end || '…'}</strong>
+                          <span>{record.total || ''}</span>
+                        </div>
+                      ))}
+                      {weekAbsences.map((absence) => (
+                        <div className="summary-day absence" key={absence.id}>
+                          <span>{absence.type} · {formatDateLong(absence.from)}{absence.to !== absence.from ? ` – ${formatDateLong(absence.to)}` : ''}</span>
+                          <strong>{absence.note || ''}</strong>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="export-row export-row-tight">
+                      <button
+                        type="button"
+                        className="summary-excel-button"
+                        onClick={() => downloadHoursExcel(employee, false)}
+                      >
+                        קובץ סיכום שעות (Excel)
+                      </button>
+                      <button
+                        type="button"
+                        className="summary-share-button"
+                        onClick={() => downloadHoursExcel(employee, true)}
+                      >
+                        שיתוף (Excel)
+                      </button>
+                    </div>
+                  </article>
+                )
+              })()}
+            </div>
+          ) : (
+            <>
+              <div className="manager-week-nav">
+                <button type="button" onClick={() => setSummaryMonth((value) => shiftMonth(value, -1))} aria-label="חודש קודם">‹</button>
+                <h2>{monthTitle(summary.month)}</h2>
+                <button type="button" onClick={() => setSummaryMonth((value) => shiftMonth(value, 1))} aria-label="חודש הבא">›</button>
+              </div>
+
+              <div className="export-row">
+                <button type="button" className="payroll-csv-button" onClick={() => downloadAllHoursExcel(false)}>
+                  ייצוא סיכום שעות — כל העובדות (Excel)
                 </button>
-                <div className="export-row export-row-tight">
-                  <button
-                    type="button"
-                    className="summary-excel-button"
-                    onClick={() => downloadHoursExcel(employee, false)}
-                  >
-                    קובץ סיכום שעות (Excel)
-                  </button>
-                  <button
-                    type="button"
-                    className="summary-share-button"
-                    onClick={() => downloadHoursExcel(employee, true)}
-                  >
-                    שיתוף (Excel)
-                  </button>
-                </div>
-                {expandedSummary[employee.employeeId] && (
-                  <div className="summary-days">
-                    <nav className="shifts-week-nav" aria-label="ימי נוכחות לפי שבוע">
-                      <button
-                        type="button"
-                        className="week-nav-btn"
-                        onClick={() => setSummaryWeekIndex((prev) => ({
-                          ...prev,
-                          [employee.employeeId]: Math.max(weekIndex - 1, 0),
-                        }))}
-                        aria-label="שבוע קודם"
-                        disabled={weekIndex <= 0}
-                      >
-                        ‹
-                      </button>
-                      <h2>{week ? weekRangeLabel(week.sunday, week.saturday) : ''}</h2>
-                      <button
-                        type="button"
-                        className="week-nav-btn"
-                        onClick={() => setSummaryWeekIndex((prev) => ({
-                          ...prev,
-                          [employee.employeeId]: Math.min(weekIndex + 1, summaryWeeks.length - 1),
-                        }))}
-                        aria-label="שבוע הבא"
-                        disabled={weekIndex >= summaryWeeks.length - 1}
-                      >
-                        ›
-                      </button>
-                    </nav>
-                    {summary.month === currentMonthKey() && summaryCurrentWeekIndex >= 0 && weekIndex !== summaryCurrentWeekIndex && (
-                      <button
-                        type="button"
-                        className="current-week-btn"
-                        onClick={() => setSummaryWeekIndex((prev) => ({
-                          ...prev,
-                          [employee.employeeId]: summaryCurrentWeekIndex,
-                        }))}
-                      >
-                        השבוע הנוכחי
-                      </button>
-                    )}
-                    {weekRecords.length === 0 && weekAbsences.length === 0 && (
-                      <p className="summary-empty">אין דיווחי נוכחות בשבוע זה</p>
-                    )}
-                    {weekRecords.map((record) => (
-                      <div className="summary-day" key={record.id}>
-                        <span>{formatDateLong(record.date)}</span>
-                        <strong>{record.start || '—'} – {record.end || '…'}</strong>
-                        <span>{record.total || ''}</span>
-                      </div>
-                    ))}
-                    {weekAbsences.map((absence) => (
-                      <div className="summary-day absence" key={absence.id}>
-                        <span>{absence.type} · {formatDateLong(absence.from)}{absence.to !== absence.from ? ` – ${formatDateLong(absence.to)}` : ''}</span>
-                        <strong>{absence.note || ''}</strong>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </article>
-              )
-            })}
-          </div>
+                <button type="button" className="payroll-share-button" onClick={() => downloadAllHoursExcel(true)}>
+                  שיתוף (Excel)
+                </button>
+              </div>
+
+              <div className="summary-list">
+                {summary.employees.map((employee) => {
+                  const confirmation = confirmations[employee.employeeId]
+                  const confirmed = confirmation?.status === 'confirmed'
+                  return (
+                    <button
+                      type="button"
+                      className="summary-row"
+                      key={employee.employeeId}
+                      onClick={() => setSelectedSummaryEmployee(employee.employeeId)}
+                    >
+                      <span className="summary-row-main">
+                        <strong>{employee.name}</strong>
+                        <small>{employee.daysWorked} ימי עבודה · {employee.vacationDays} חופשה · {employee.sickDays} מחלה</small>
+                      </span>
+                      <span className="summary-row-side">
+                        <span className="summary-hours">{formatHours(employee.totalHours)} שעות</span>
+                        <span className={`summary-row-tag ${confirmed ? 'confirmed' : 'pending'}`}>
+                          {confirmed ? 'אושר ✓' : 'ממתין לאישור'}
+                        </span>
+                      </span>
+                      <span className="summary-row-chevron" aria-hidden="true">‹</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          )}
         </section>
       )}
 
@@ -1862,7 +1892,7 @@ ${clone.outerHTML}
         <section className="page-content manager-content">
           <div className="manager-week-nav">
             <button type="button" onClick={() => setPayrollMonth((value) => shiftMonth(value, -1))} aria-label="חודש קודם">‹</button>
-            <h2>משכורות · {monthTitle(payroll.month)}</h2>
+            <h2>{monthTitle(payroll.month)}</h2>
             <button type="button" onClick={() => setPayrollMonth((value) => shiftMonth(value, 1))} aria-label="חודש הבא">›</button>
           </div>
 
