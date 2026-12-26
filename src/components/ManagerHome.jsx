@@ -117,6 +117,7 @@ export default function ManagerHome({ session, onLogout }) {
   const toastTimer = useRef(null)
   const tabsRef = useRef(null)
   const tabsScrolledOnceRef = useRef(false)
+  const payslipSheetRef = useRef(null)
 
   const weekSunday = useMemo(() => addDays(sundayOf(new Date()), weekOffset * 7), [weekOffset])
   const weekDays = useMemo(() => [0, 1, 2, 3, 4].map((day) => addDays(weekSunday, day)), [weekSunday])
@@ -565,6 +566,114 @@ export default function ManagerHome({ session, onLogout }) {
     } finally {
       setPayslipLoading(false)
     }
+  }
+
+  // עיצוב עצמאי לדף ההדפסה של התלוש — זהה לעיצוב התלוש באפליקציה,
+  // כדי שהחלון/קובץ החדש ייראה אותו דבר גם בלי ה-CSS של האפליקציה.
+  function buildPayslipPrintHtml() {
+    const sheet = payslipSheetRef.current
+    if (!sheet || !payslip) return null
+    const clone = sheet.cloneNode(true)
+    clone.querySelectorAll('.payslip-actions, .payslip-topbar').forEach((node) => node.remove())
+    const title = `תלוש שכר — ${payslip.name || ''} — ${monthTitle(payslip.month)}`
+    return `<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px 16px; background: #fff; color: #26344c; font-family: -apple-system, 'Segoe UI', Arial, sans-serif; }
+.print-page-actions { display: flex; gap: 10px; max-width: 560px; margin: 0 auto 16px; }
+.print-page-actions button { flex: 1; min-height: 48px; border: 0; border-radius: 14px; font: inherit; font-size: 15px; font-weight: 800; }
+.print-page-print { background: #1e815c; color: #fff; }
+.print-page-close { background: #f1f3f6; color: #425267; }
+.payslip-sheet { width: 100%; max-width: 560px; margin: 0 auto; }
+.payslip-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.payslip-head strong { color: #173456; font-size: 24px; font-weight: 900; }
+.payslip-head span { color: #77716b; font-size: 14px; font-weight: 700; }
+.payslip-kindergarten { margin: 4px 0 16px; padding-bottom: 12px; border-bottom: 2px solid #173456; color: #4a5a6c; font-size: 14px; font-weight: 700; }
+.payslip-rows { display: flex; flex-direction: column; }
+.payslip-rows > div { min-height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid #f0ece8; font-size: 14px; }
+.payslip-rows span { color: #66625d; }
+.payslip-rows strong { color: #26344c; text-align: left; direction: ltr; }
+.payslip-section-title { margin: 18px 0 6px; color: #173456; font-size: 16px; font-weight: 900; }
+.payslip-detail { min-height: 0; padding: 6px 0 10px; border-bottom: 1px solid #f0ece8; font-size: 12px; line-height: 1.6; }
+.payslip-detail span { color: #77716b; }
+.payslip-gross { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 14px; border-radius: 14px; background: #173456; color: #fff; font-size: 15px; font-weight: 800; }
+.payslip-gross strong { font-size: 22px; direction: ltr; }
+.payslip-total-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: #f1f3f6; color: #26344c; font-size: 15px; font-weight: 800; }
+.payslip-total-row strong { direction: ltr; }
+.payslip-net { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; padding: 16px 14px; border-radius: 14px; background: #1e815c; color: #fff; font-size: 16px; font-weight: 900; }
+.payslip-net strong { font-size: 24px; direction: ltr; }
+.payslip-note { margin: 12px 0 0; color: #77716b; font-size: 12px; line-height: 1.6; }
+.payslip-disclaimer { color: #c93045; font-weight: 700; }
+@media print {
+  body { padding: 0; }
+  .print-page-actions { display: none !important; }
+  .payslip-sheet { max-width: 100%; }
+}
+</style>
+</head>
+<body>
+<div class="print-page-actions">
+  <button type="button" class="print-page-print" onclick="window.print()">הדפסה</button>
+  <button type="button" class="print-page-close" onclick="window.close()">סגירת חלון</button>
+</div>
+${clone.outerHTML}
+</body>
+</html>`
+  }
+
+  // הדפסה באייפון: window.print() ישירות באפליקציה (PWA) לא עושה כלום,
+  // לכן פותחים חלון/לשונית חדשה עם התלוש כעמוד עצמאי ומדפיסים משם.
+  // אם החלון נחסם — מורידים את התלוש כקובץ HTML להדפסה.
+  function printPayslip() {
+    const html = buildPayslipPrintHtml()
+    if (!html) {
+      showToast('לא ניתן להכין את התלוש להדפסה', 'error')
+      return
+    }
+    const win = window.open('', '_blank')
+    if (!win) {
+      downloadPayslipHtml()
+      showToast('חלון ההדפסה נחסם — התלוש הורד כקובץ, פתחי אותו בספארי כדי להדפיס', 'error')
+      return
+    }
+    win.document.write(html)
+    win.document.close()
+    win.focus()
+    // ניסיון הדפסה אוטומטי; אם הוא לא פותח את חלונית ההדפסה (בחלק
+    // מהדפדפנים באייפון), יש בחלון שנפתח כפתור "הדפסה" ללחיצה ידנית.
+    window.setTimeout(() => {
+      try {
+        if (typeof win.print === 'function') win.print()
+      } catch {
+        // מתעלמים — הכפתור בחלון שנפתח מאפשר הדפסה ידנית
+      }
+    }, 500)
+    showToast('חלון ההדפסה נפתח — אם חלונית ההדפסה לא הופיעה, לחצי על "הדפסה" בחלון שנפתח')
+  }
+
+  // גיבוי שתמיד עובד: הורדת התלוש כקובץ HTML עצמאי להדפסה.
+  // פותחים אותו בספארי ומדפיסים משם, או שומרים כ-PDF דרך תפריט השיתוף.
+  function downloadPayslipHtml() {
+    const html = buildPayslipPrintHtml()
+    if (!html) {
+      showToast('לא ניתן להכין את התלוש להורדה', 'error')
+      return
+    }
+    const blob = new Blob(['\uFEFF' + html], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `תלוש-שכר-${payslip.name || 'עובדת'}-${payslip.month}.html`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    showToast('התלוש הורד כקובץ ✓ — פתחי אותו בספארי כדי להדפיס או לשמור כ-PDF')
   }
 
   const weekTitle = `${formatDay(weekDays[0])}–${formatDay(weekDays[4])} ${new Intl.DateTimeFormat('he-IL', { month: 'long', year: 'numeric' }).format(weekDays[0])}`
@@ -1193,7 +1302,13 @@ export default function ManagerHome({ session, onLogout }) {
 
       {payslip && (
         <div className="payslip-backdrop" role="dialog" aria-label="תלוש שכר">
-          <div className="payslip-sheet">
+          <div className="payslip-sheet" ref={payslipSheetRef}>
+            <div className="payslip-topbar no-print">
+              <span>תלוש שכר — {payslip.name}</span>
+              <button type="button" className="payslip-topbar-close" onClick={() => setPayslip(null)} aria-label="סגירת תלוש">
+                ✕
+              </button>
+            </div>
             <div className="payslip-head">
               <strong>תלוש שכר</strong>
               <span>{monthTitle(payslip.month)}</span>
@@ -1348,8 +1463,11 @@ export default function ManagerHome({ session, onLogout }) {
               <button type="button" className="payslip-close-button" onClick={() => setPayslip(null)}>
                 סגירה
               </button>
-              <button type="button" className="payslip-print-button" onClick={() => window.print()}>
+              <button type="button" className="payslip-print-button" onClick={printPayslip}>
                 הדפסת תלוש
+              </button>
+              <button type="button" className="payslip-download-button" onClick={downloadPayslipHtml}>
+                הורדת תלוש כקובץ HTML להדפסה
               </button>
             </div>
           </div>
