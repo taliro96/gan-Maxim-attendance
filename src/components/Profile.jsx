@@ -12,7 +12,7 @@ export default function Profile({
   onAbout,
   onChangePin,
 }) {
-  const { lang, setLang, t } = useLang()
+  const { t } = useLang()
 
   return (
     <main className="screen app-screen">
@@ -44,26 +44,6 @@ export default function Profile({
           <button type="button" onClick={onAbout}>
             <InfoIcon /> {t('about')} <b>›</b>
           </button>
-          <div className="language-setting">
-            <span>{t('language')}</span>
-            <div className="langs">
-              <button
-                type="button"
-                className={lang === 'he' ? 'active' : ''}
-                onClick={() => setLang('he')}
-              >
-                עברית 🇮🇱
-              </button>
-
-              <button
-                type="button"
-                className={lang === 'ru' ? 'active' : ''}
-                onClick={() => setLang('ru')}
-              >
-                Русский 🇷🇺
-              </button>
-            </div>
-          </div>
         </div>
 
         <button className="logout-button" onClick={onLogout}>{t('logout')}</button>
