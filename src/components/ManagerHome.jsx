@@ -1146,8 +1146,20 @@ export default function ManagerHome({ session, onLogout }) {
             </div>
             <div className="payslip-kindergarten">
               {payslip.employerDetails?.name || 'גן מקסים'}
-              {payslip.employerDetails?.idNumber ? ` · ח.פ./ת.ז. ${payslip.employerDetails.idNumber}` : ''}
-              {payslip.employerDetails?.address ? ` · ${payslip.employerDetails.address}` : ''}
+            </div>
+            <div className="payslip-rows">
+              <div>
+                <span>ת.ז. / ח.פ. של המעסיק</span>
+                <strong>
+                  {payslip.employerDetails?.idNumber || '— יש למלא בהגדרות מעסיק'}
+                </strong>
+              </div>
+              <div>
+                <span>כתובת המעסיק</span>
+                <strong>
+                  {payslip.employerDetails?.address || '— יש למלא בהגדרות מעסיק'}
+                </strong>
+              </div>
             </div>
 
             <h4 className="payslip-section-title">פרטי העובדת</h4>
