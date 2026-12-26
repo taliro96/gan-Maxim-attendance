@@ -1,8 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import BrandHeader from './BrandHeader'
+import { ClockIcon, CalendarXIcon } from './Icons'
 
 const WEEKDAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳']
+
+function isSaturdayKey(key) {
+  const parts = String(key || '').split('-').map(Number)
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return false
+  return new Date(parts[0], parts[1] - 1, parts[2]).getDay() === 6
+}
 
 function pad(value) {
   return String(value).padStart(2, '0')
@@ -137,6 +144,7 @@ export default function Home({
   onStart,
   onEnd,
   onMenu,
+  onShifts,
 }) {
   const now = new Date()
   const [monthDate, setMonthDate] = useState(new Date(now.getFullYear(), now.getMonth(), 1))
@@ -194,6 +202,8 @@ export default function Home({
   const sickDays = useMemo(() => countAbsenceDays(history, 'מחלה', year, monthIndex), [history, year, monthIndex])
   const selectedRecords = selectedDay ? recordsByDay.get(selectedDay) || [] : []
   const working = Boolean(status?.start && !status?.end)
+  const todayIsSaturday = now.getDay() === 6
+  const selectedIsSaturday = selectedDay ? isSaturdayKey(selectedDay) : false
 
   function moveMonth(offset) {
     setMonthDate(current => new Date(current.getFullYear(), current.getMonth() + offset, 1))
@@ -295,7 +305,11 @@ export default function Home({
       setEditor(null)
       await loadHistory()
     } catch (requestError) {
-      setEditorError(requestError.message || 'לא ניתן לשמור את הדיווח')
+      setEditorError(
+        requestError.message === 'NO_WORK_SATURDAY'
+          ? 'בשבת לא עובדים — לא ניתן לשמור שעות עבודה'
+          : requestError.message || 'לא ניתן לשמור את הדיווח',
+      )
     } finally {
       setEditorSaving(false)
     }
@@ -317,7 +331,7 @@ export default function Home({
               type="button"
               className="start-work-button"
               onClick={onStart}
-              disabled={loading || statusLoading}
+              disabled={loading || statusLoading || todayIsSaturday}
             >
               <span className="play-icon" aria-hidden="true">▶</span>
               {loading ? 'מתחילה…' : 'התחל עבודה'}
@@ -341,18 +355,26 @@ export default function Home({
           )}
         </section>
 
+        {todayIsSaturday && (
+          <div className="saturday-note">היום שבת — הגן סגור, לא ניתן להזין עבודה</div>
+        )}
+
         <div className="home-action-cards">
-          <button type="button" className="home-action-card manual" onClick={openNewManualToday}>
-            <span className="home-action-icon file-icon" aria-hidden="true">▤</span>
+          <button type="button" className="home-action-card manual" onClick={openNewManualToday} disabled={todayIsSaturday}>
+            <ClockIcon />
             <strong>הזנת שעות</strong>
             <span className="home-action-plus" aria-hidden="true">+</span>
           </button>
           <button type="button" className="home-action-card absence" onClick={openNewAbsenceToday}>
-            <span className="home-action-icon umbrella-icon" aria-hidden="true">☂</span>
+            <CalendarXIcon />
             <strong>הזנת היעדרות</strong>
             <span className="home-action-plus" aria-hidden="true">+</span>
           </button>
         </div>
+
+        <button type="button" className="home-shifts-button" onClick={onShifts}>
+          <span aria-hidden="true">▣</span> המשמרות שלי
+        </button>
 
         {successMessage && (
           <button type="button" className="home-success-message" onClick={onCloseSuccess}>
@@ -360,15 +382,27 @@ export default function Home({
           </button>
         )}
 
-        <div className="monthly-summary-line">
-          <span><strong>{monthAttendance.days}</strong><small>ימי עבודה</small></span>
-          <i />
-          <span><strong>{formatMinutes(monthAttendance.totalMinutes)}</strong><small>שעות עבודה</small></span>
-          <i />
-          <span><strong>{vacationDays}</strong><small>חופשה</small></span>
-          <i />
-          <span><strong>{sickDays}</strong><small>מחלה</small></span>
-        </div>
+        <section className="monthly-summary" aria-label={`סיכום ${monthTitle(monthDate)}`}>
+          <h2>סיכום {monthTitle(monthDate)}</h2>
+          <div className="monthly-summary-grid">
+            <div className="monthly-summary-stat">
+              <strong>{monthAttendance.days}</strong>
+              <small>ימי עבודה</small>
+            </div>
+            <div className="monthly-summary-stat">
+              <strong>{formatMinutes(monthAttendance.totalMinutes)}</strong>
+              <small>שעות עבודה</small>
+            </div>
+            <div className="monthly-summary-stat">
+              <strong>{vacationDays}</strong>
+              <small>ימי חופשה</small>
+            </div>
+            <div className="monthly-summary-stat">
+              <strong>{sickDays}</strong>
+              <small>ימי מחלה</small>
+            </div>
+          </div>
+        </section>
 
         <section className="calendar-shell" aria-label="לוח נוכחות חודשי">
           <div className="calendar-month-header">
@@ -387,18 +421,20 @@ export default function Home({
               const kind = getStatusForDay(records)
               const isToday = cell.key === todayKey
               const isSelected = cell.key === selectedDay
+              const isSaturday = isSaturdayKey(cell.key)
               return (
                 <button
                   key={cell.key}
                   type="button"
-                  className={`calendar-day ${cell.outside ? 'outside' : ''} ${kind} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''}`}
+                  className={`calendar-day ${cell.outside ? 'outside' : ''} ${kind} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''} ${isSaturday ? 'saturday' : ''}`}
                   onClick={() => openDay(cell.key)}
                 >
                   <span className="calendar-day-number">{cell.day}</span>
-                  {kind === 'attendance' && <span className="calendar-day-dot attendance" />}
-                  {kind === 'none' && !cell.outside && <span className="calendar-day-dot none" />}
-                  {kind === 'vacation' && <span className="calendar-day-symbol vacation">☂</span>}
-                  {kind === 'sick' && <span className="calendar-day-symbol sick">✚</span>}
+                  {isSaturday && !cell.outside && <span className="calendar-day-closed">סגור</span>}
+                  {!isSaturday && kind === 'attendance' && <span className="calendar-day-dot attendance" />}
+                  {!isSaturday && kind === 'none' && !cell.outside && <span className="calendar-day-dot none" />}
+                  {!isSaturday && kind === 'vacation' && <span className="calendar-day-symbol vacation">☂</span>}
+                  {!isSaturday && kind === 'sick' && <span className="calendar-day-symbol sick">✚</span>}
                 </button>
               )
             })}
@@ -409,6 +445,7 @@ export default function Home({
             <span><i className="legend-symbol vacation">☂</i> חופשה</span>
             <span><i className="legend-symbol sick">✚</i> מחלה</span>
             <span><i className="legend-dot none" /> ללא דיווח</span>
+            <span><i className="legend-dot saturday" /> שבת — סגור</span>
           </div>
           {historyLoading && <div className="calendar-loading">טוענת את נתוני ההיסטוריה…</div>}
           {!historyLoading && historyError && <div className="calendar-loading">{historyError}</div>}
@@ -478,8 +515,11 @@ export default function Home({
                 ))}
 
                 <div className="calendar-add-title">הוספת דיווח ליום הזה</div>
+                {selectedIsSaturday && (
+                  <div className="saturday-note">בשבת הגן סגור — ניתן לדווח היעדרות, אך לא שעות עבודה</div>
+                )}
                 <div className="calendar-add-actions">
-                  <button type="button" className="calendar-add-button hours" onClick={openNewManual}>＋ שעות עבודה</button>
+                  <button type="button" className="calendar-add-button hours" onClick={openNewManual} disabled={selectedIsSaturday}>＋ שעות עבודה</button>
                   <button type="button" className="calendar-add-button absence" onClick={openNewAbsence}>＋ היעדרות</button>
                 </div>
               </>
@@ -496,6 +536,9 @@ export default function Home({
                       <label>סיום<input type="time" value={editor.data.end} onChange={e => updateEditor({ end: e.target.value })} required /></label>
                     </div>
                     <label>הערה<textarea value={editor.data.note} onChange={e => updateEditor({ note: e.target.value })} /></label>
+                    {isSaturdayKey(editor.data.date) && (
+                      <div className="calendar-editor-error">בשבת לא עובדים — לא ניתן לשמור שעות עבודה לתאריך הזה</div>
+                    )}
                   </>
                 ) : (
                   <>
@@ -508,7 +551,7 @@ export default function Home({
                   </>
                 )}
                 {editorError && <div className="calendar-editor-error">{editorError}</div>}
-                <div className="calendar-editor-actions"><button type="button" onClick={() => setEditor(null)}>ביטול</button><button type="submit" disabled={editorSaving}>{editorSaving ? 'שומרת…' : 'שמירה'}</button></div>
+                <div className="calendar-editor-actions"><button type="button" onClick={() => setEditor(null)}>ביטול</button><button type="submit" disabled={editorSaving || (editor.mode === 'manual' && isSaturdayKey(editor.data.date))}>{editorSaving ? 'שומרת…' : 'שמירה'}</button></div>
               </form>
             )}
           </section>

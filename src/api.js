@@ -23,6 +23,10 @@ const KNOWN_ERRORS = [
   'HISTORY_RECORD_NOT_FOUND',
   'INVALID_HISTORY_DELETE',
   'ABSENCES_SHEET_MISSING',
+  'NO_WORK_SATURDAY',
+  'FORBIDDEN',
+  'INVALID_SHIFT_DATA',
+  'SHIFT_NOT_FOUND',
 ]
 
 export async function api(action, params = {}) {

@@ -2,12 +2,14 @@
 // כל הנתונים נשמרים ב-localStorage תחת המפתח gan_mock_db_v1,
 // כך שהמצב שורד רענון של הדף. זהו מוקאפ בלבד — לא נתונים אמיתיים.
 //
-// קודי דמו לכניסה (4 ספרות לכל עובדת):
-//   אנה            — 1111
-//   מרינה דלרזון  — 2222
-//   מרינה איבנובה — 3333
-//   אלה           — 4444
-//   סשה           — 5555
+// קודי דמו לכניסה (4 ספרות):
+//   עובדות: אנה — 1111, מרינה דלרזון — 2222, מרינה איבנובה — 3333,
+//           אלה — 4444, סשה — 5555
+//   מנהל (אלכס) — 0000
+//
+// משמרות מתוכננות: ראשון–חמישי בלבד (בשישי ובשבת אין עבודה).
+// בשבת אי אפשר להזין עבודה — startWork / saveManual / updateHistory
+// של שעות עבודה בשבת זורקים NO_WORK_SATURDAY.
 //
 // למעבר ל-API האמיתי: ב-src/api.js לשנות את USE_MOCK ל-false
 // ולעדכן את API_URL לכתובת שרת ה-API. אין צורך לשנות את הקובץ הזה.
@@ -22,6 +24,28 @@ export const DEMO_PINS = [
   { id: '4', name: 'אלה', pin: '4444' },
   { id: '5', name: 'סשה', pin: '5555' },
 ]
+
+export const MANAGER = { id: 'manager', name: 'אלכס', pin: '0000', role: 'manager' }
+
+// שכר: אנה בשכר חודשי קבוע, השאר שעתיות.
+const PAY_INFO = {
+  1: { payType: 'monthly', monthlySalary: 12000 },
+  2: { payType: 'hourly', hourlyRate: 50 },
+  3: { payType: 'hourly', hourlyRate: 52 },
+  4: { payType: 'hourly', hourlyRate: 50 },
+  5: { payType: 'hourly', hourlyRate: 50 },
+}
+
+export const SHIFT_KINDS = { full: 'מלאה', morning: 'בוקר', afternoon: 'צהריים' }
+
+// תבנית משמרות שבועית (א׳=0 … ה׳=4), ראשון–חמישי בלבד.
+const SHIFT_PATTERN = {
+  1: ['full', 'full', 'full', 'full', 'full'],
+  2: ['morning', 'full', 'morning', 'full', 'morning'],
+  3: ['full', 'full', 'morning', 'morning', 'morning'],
+  4: ['morning', 'full', 'morning', 'full', 'morning'],
+  5: ['afternoon', 'full', 'afternoon', 'full', 'afternoon'],
+}
 
 function uid() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -42,6 +66,38 @@ function daysAgoKey(days) {
   const date = new Date()
   date.setDate(date.getDate() - days)
   return todayKey(date)
+}
+
+function addDays(date, count) {
+  const next = new Date(date)
+  next.setDate(next.getDate() + count)
+  return next
+}
+
+function sundayOf(date) {
+  const next = new Date(date)
+  next.setDate(next.getDate() - next.getDay())
+  return next
+}
+
+function isSaturdayKey(key) {
+  const parts = String(key || '').split('-').map(Number)
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return false
+  return new Date(parts[0], parts[1] - 1, parts[2]).getDay() === 6
+}
+
+function daysInclusiveKeys(from, to) {
+  if (!from || !to) return []
+  const start = new Date(`${from}T12:00:00`)
+  const end = new Date(`${to}T12:00:00`)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return []
+  const result = []
+  const cursor = new Date(start)
+  while (cursor <= end) {
+    result.push(todayKey(cursor))
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return result
 }
 
 function nowTime(date = new Date()) {
@@ -69,6 +125,23 @@ function totalBetween(start, end) {
   return formatTotal(endMinutes - startMinutes)
 }
 
+function seedShifts() {
+  const shifts = []
+  const thisSunday = sundayOf(new Date())
+  for (const weekOffset of [0, 7]) {
+    for (let weekday = 0; weekday <= 4; weekday += 1) {
+      const date = todayKey(addDays(thisSunday, weekOffset + weekday))
+      for (const employee of DEMO_PINS) {
+        const kind = SHIFT_PATTERN[employee.id][weekday]
+        if (kind) {
+          shifts.push({ id: uid(), employeeId: employee.id, date, kind })
+        }
+      }
+    }
+  }
+  return shifts
+}
+
 function seedDb() {
   const employees = DEMO_PINS.map(({ id, name, pin }) => ({
     id,
@@ -77,23 +150,33 @@ function seedDb() {
     role: 'עובדת',
     language: 'he',
     active: true,
+    payType: PAY_INFO[id].payType,
+    hourlyRate: PAY_INFO[id].hourlyRate || null,
+    monthlySalary: PAY_INFO[id].monthlySalary || null,
   }))
 
-  // היסטוריית דמו: כמה ימים אחורה לכל עובדת, כדי שההיסטוריה
-  // ולוח השנה לא יהיו ריקים. אף רשומה לא נזרעת להיום,
-  // כדי שהכניסה והיציאה של היום יעבדו כרגיל מההתחלה.
-  const shifts = [
-    { daysAgo: 1, start: '07:45', end: '16:30', reportType: 'נוכחות', note: '' },
-    { daysAgo: 2, start: '07:50', end: '16:15', reportType: 'נוכחות', note: '' },
-    { daysAgo: 3, start: '07:45', end: '', reportType: 'ידני', note: 'נשכחה יציאה — הוזן ידנית' },
-    { daysAgo: 4, start: '08:00', end: '16:45', reportType: 'נוכחות', note: '' },
-    { daysAgo: 5, start: '07:40', end: '16:20', reportType: 'נוכחות', note: '' },
+  // היסטוריית דמו: חמישה ימי עבודה אחרונים (בלי שבת) לכל עובדת,
+  // כדי שההיסטוריה ולוח השנה לא יהיו ריקים. אף רשומה לא נזרעת
+  // להיום, כדי שהכניסה והיציאה של היום יעבדו כרגיל מההתחלה.
+  const templates = [
+    { start: '07:45', end: '16:30', reportType: 'נוכחות', note: '' },
+    { start: '07:50', end: '16:15', reportType: 'נוכחות', note: '' },
+    { start: '07:45', end: '', reportType: 'ידני', note: 'נשכחה יציאה — הוזן ידנית' },
+    { start: '08:00', end: '16:45', reportType: 'נוכחות', note: '' },
+    { start: '07:40', end: '16:20', reportType: 'נוכחות', note: '' },
   ]
+
+  const workDays = []
+  const cursor = new Date()
+  while (workDays.length < templates.length) {
+    cursor.setDate(cursor.getDate() - 1)
+    if (cursor.getDay() !== 6) workDays.push(todayKey(cursor))
+  }
 
   const attendance = []
   for (const employee of employees) {
     const offset = Number(employee.id) * 2
-    for (const shift of shifts) {
+    templates.forEach((shift, index) => {
       const startMinutes = parseTime(shift.start) + offset
       const start = formatTotal(startMinutes)
       const end = shift.end
@@ -102,14 +185,14 @@ function seedDb() {
       attendance.push({
         id: uid(),
         employeeId: employee.id,
-        date: daysAgoKey(shift.daysAgo),
+        date: workDays[index],
         start,
         end,
         total: end ? totalBetween(start, end) : '',
         reportType: shift.reportType,
         note: shift.note,
       })
-    }
+    })
   }
 
   const absences = [
@@ -133,7 +216,14 @@ function seedDb() {
     },
   ]
 
-  return { version: 1, employees, attendance, absences, sessions: [] }
+  return {
+    version: 1,
+    employees,
+    attendance,
+    absences,
+    sessions: [],
+    shifts: seedShifts(),
+  }
 }
 
 let memoryDb = null
@@ -151,7 +241,21 @@ function loadDb() {
         Array.isArray(parsed.absences) &&
         Array.isArray(parsed.sessions)
       ) {
+        // שדרוג נתוני דמו ישנים: משמרות, פרטי שכר, ואף רשומת עבודה בשבת.
+        if (!Array.isArray(parsed.shifts)) parsed.shifts = seedShifts()
+        for (const employee of parsed.employees) {
+          const pay = PAY_INFO[employee.id]
+          if (pay) {
+            employee.payType = employee.payType || pay.payType
+            if (pay.hourlyRate) employee.hourlyRate = employee.hourlyRate || pay.hourlyRate
+            if (pay.monthlySalary) employee.monthlySalary = employee.monthlySalary || pay.monthlySalary
+          }
+        }
+        parsed.attendance = parsed.attendance.filter(
+          (item) => !isSaturdayKey(item.date),
+        )
         memoryDb = parsed
+        saveDb(memoryDb)
         return memoryDb
       }
     }
@@ -193,6 +297,12 @@ function findSession(db, token) {
     saveDb(db)
     throw new Error('SESSION_EXPIRED')
   }
+  return session
+}
+
+function requireManager(db, params) {
+  const session = findSession(db, params.session)
+  if (session.role !== 'manager') throw new Error('FORBIDDEN')
   return session
 }
 
@@ -239,19 +349,35 @@ function historyItemDate(item) {
 
 function login(db, params) {
   const pin = String(params.pin || '').trim()
+
+  if (pin === MANAGER.pin) {
+    const token = uid()
+    db.sessions.push({ token, employeeId: MANAGER.id, role: 'manager', createdAt: Date.now() })
+    saveDb(db)
+    return {
+      session: token,
+      employeeId: MANAGER.id,
+      name: MANAGER.name,
+      role: 'manager',
+      language: 'he',
+      status: { start: '', end: '', total: '' },
+    }
+  }
+
   const employee = db.employees.find(
     (item) => item.pin === pin && item.active,
   )
   if (!employee) throw new Error('INVALID_PIN')
 
   const token = uid()
-  db.sessions.push({ token, employeeId: employee.id, createdAt: Date.now() })
+  db.sessions.push({ token, employeeId: employee.id, role: 'staff', createdAt: Date.now() })
   saveDb(db)
 
   return {
     session: token,
     employeeId: employee.id,
     name: employee.name,
+    role: 'staff',
     language: employee.language || 'he',
     status: getTodayStatus(db, employee.id),
   }
@@ -259,6 +385,7 @@ function login(db, params) {
 
 function startWork(db, params) {
   const session = findSession(db, params.session)
+  if (isSaturdayKey(todayKey())) throw new Error('NO_WORK_SATURDAY')
   const status = getTodayStatus(db, session.employeeId)
   if (status.start) throw new Error('ALREADY_STARTED')
 
@@ -279,6 +406,7 @@ function startWork(db, params) {
 
 function endWork(db, params) {
   const session = findSession(db, params.session)
+  if (isSaturdayKey(todayKey())) throw new Error('NO_WORK_SATURDAY')
   const today = todayKey()
 
   const hasAny = db.attendance.some(
@@ -312,6 +440,7 @@ function saveManual(db, params) {
   if (!params.date || start == null || end == null) {
     throw new Error('INVALID_MANUAL_DATA')
   }
+  if (isSaturdayKey(params.date)) throw new Error('NO_WORK_SATURDAY')
   if (end - start < 0) throw new Error('INVALID_TIME_RANGE')
 
   db.attendance.push({
@@ -391,6 +520,7 @@ function updateHistory(db, params) {
     if (!params.date || start == null || end == null || end - start < 0) {
       throw new Error('INVALID_HISTORY_UPDATE')
     }
+    if (isSaturdayKey(params.date)) throw new Error('NO_WORK_SATURDAY')
 
     record.date = String(params.date)
     record.start = params.start
@@ -440,6 +570,173 @@ function deleteHistory(db, params) {
   return { deleted: true }
 }
 
+function getShifts(db, params) {
+  const session = findSession(db, params.session)
+  const from = String(params.from || '')
+  const to = String(params.to || '')
+  let list = Array.isArray(db.shifts) ? db.shifts : []
+  if (session.role === 'manager' && params.employeeId) {
+    list = list.filter((item) => item.employeeId === String(params.employeeId))
+  } else if (session.role !== 'manager') {
+    list = list.filter((item) => item.employeeId === session.employeeId)
+  }
+  if (from) list = list.filter((item) => item.date >= from)
+  if (to) list = list.filter((item) => item.date <= to)
+  const names = new Map(db.employees.map((item) => [item.id, item.name]))
+  const shifts = list
+    .map((item) => ({
+      id: item.id,
+      employeeId: item.employeeId,
+      employeeName: names.get(item.employeeId) || '',
+      date: item.date,
+      kind: item.kind,
+      kindLabel: SHIFT_KINDS[item.kind] || item.kind,
+    }))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+  return { shifts }
+}
+
+function getRoster(db, params) {
+  requireManager(db, params)
+  return {
+    employees: db.employees
+      .filter((item) => item.active)
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        payType: item.payType,
+        hourlyRate: item.hourlyRate || null,
+        monthlySalary: item.monthlySalary || null,
+      })),
+  }
+}
+
+function saveShift(db, params) {
+  requireManager(db, params)
+  const employeeId = String(params.employeeId || '')
+  const date = String(params.date || '')
+  const kind = String(params.kind || '')
+  if (!employeeId || !date || !['full', 'morning', 'afternoon'].includes(kind)) {
+    throw new Error('INVALID_SHIFT_DATA')
+  }
+  if (isSaturdayKey(date)) throw new Error('NO_WORK_SATURDAY')
+  if (!db.employees.some((item) => item.id === employeeId && item.active)) {
+    throw new Error('INVALID_SHIFT_DATA')
+  }
+  const shifts = Array.isArray(db.shifts) ? db.shifts : []
+  const existing = shifts.find(
+    (item) => item.employeeId === employeeId && item.date === date,
+  )
+  if (existing) {
+    existing.kind = kind
+  } else {
+    shifts.push({ id: uid(), employeeId, date, kind })
+  }
+  db.shifts = shifts
+  saveDb(db)
+  return { saved: true }
+}
+
+function deleteShift(db, params) {
+  requireManager(db, params)
+  const shifts = Array.isArray(db.shifts) ? db.shifts : []
+  const index = shifts.findIndex(
+    (item) =>
+      (params.shiftId && item.id === params.shiftId) ||
+      (params.employeeId && params.date &&
+        item.employeeId === String(params.employeeId) && item.date === String(params.date)),
+  )
+  if (index === -1) throw new Error('SHIFT_NOT_FOUND')
+  shifts.splice(index, 1)
+  db.shifts = shifts
+  saveDb(db)
+  return { deleted: true }
+}
+
+function getTodayOverview(db, params) {
+  requireManager(db, params)
+  const today = todayKey()
+  const overview = db.employees
+    .filter((item) => item.active)
+    .map((employee) => {
+      const shift = (db.shifts || []).find(
+        (item) => item.employeeId === employee.id && item.date === today,
+      )
+      const record = db.attendance.find(
+        (item) => item.employeeId === employee.id && item.date === today,
+      )
+      const absence = db.absences.find(
+        (item) =>
+          item.employeeId === employee.id &&
+          item.from <= today &&
+          today <= item.to,
+      )
+      return {
+        employeeId: employee.id,
+        name: employee.name,
+        shiftKind: shift ? shift.kind : null,
+        shiftKindLabel: shift ? SHIFT_KINDS[shift.kind] || shift.kind : null,
+        start: record?.start || '',
+        end: record?.end || '',
+        total: record?.total || '',
+        absenceType: absence ? absence.type : null,
+      }
+    })
+  return { date: today, isSaturday: isSaturdayKey(today), overview }
+}
+
+function getPayroll(db, params) {
+  requireManager(db, params)
+  const month = String(params.month || todayKey().slice(0, 7))
+  const employees = db.employees
+    .filter((item) => item.active)
+    .map((employee) => {
+      const records = db.attendance.filter(
+        (item) =>
+          item.employeeId === employee.id &&
+          String(item.date).slice(0, 7) === month,
+      )
+      const daysWorked = new Set(records.map((item) => item.date)).size
+      let minutes = 0
+      for (const record of records) {
+        const start = parseTime(record.start)
+        const end = parseTime(record.end)
+        const direct = start != null && end != null ? end - start : parseTime(record.total)
+        if (Number.isFinite(direct) && direct >= 0) minutes += direct
+      }
+      const totalHours = Math.round((minutes / 60) * 100) / 100
+      let vacationDays = 0
+      let sickDays = 0
+      for (const absence of db.absences.filter((item) => item.employeeId === employee.id)) {
+        for (const key of daysInclusiveKeys(absence.from, absence.to)) {
+          if (key.slice(0, 7) === month) {
+            if (absence.type === 'חופשה') vacationDays += 1
+            else if (absence.type === 'מחלה') sickDays += 1
+          }
+        }
+      }
+      const pay =
+        employee.payType === 'monthly'
+          ? employee.monthlySalary || 0
+          : Math.round(totalHours * (employee.hourlyRate || 0) * 100) / 100
+      return {
+        employeeId: employee.id,
+        name: employee.name,
+        payType: employee.payType,
+        hourlyRate: employee.hourlyRate || null,
+        monthlySalary: employee.monthlySalary || null,
+        daysWorked,
+        totalMinutes: minutes,
+        totalHours,
+        vacationDays,
+        sickDays,
+        pay,
+      }
+    })
+  const totalPay = Math.round(employees.reduce((sum, item) => sum + item.pay, 0) * 100) / 100
+  return { month, employees, totalPay }
+}
+
 // מוקאפ של ה-API: אותן פעולות, אותן תשובות ואותם קודי שגיאה
 // כמו הגב האמיתי — כדי שהפרונט יעבוד בלי שינוי.
 // זורק Error עם קוד השגיאה, בדיוק כמו שה-fetch ב-src/api.js מצפה.
@@ -472,6 +769,18 @@ export async function mockApi(action, params = {}) {
       return { ok: true, ...updateHistory(db, params) }
     case 'deleteHistory':
       return { ok: true, ...deleteHistory(db, params) }
+    case 'getShifts':
+      return { ok: true, ...getShifts(db, params) }
+    case 'getRoster':
+      return { ok: true, ...getRoster(db, params) }
+    case 'saveShift':
+      return { ok: true, ...saveShift(db, params) }
+    case 'deleteShift':
+      return { ok: true, ...deleteShift(db, params) }
+    case 'getTodayOverview':
+      return { ok: true, ...getTodayOverview(db, params) }
+    case 'getPayroll':
+      return { ok: true, ...getPayroll(db, params) }
     default:
       throw new Error('UNKNOWN_ACTION')
   }

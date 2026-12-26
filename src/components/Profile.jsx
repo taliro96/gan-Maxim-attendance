@@ -1,7 +1,7 @@
 import BrandHeader from './BrandHeader'
 import { Person } from './Icons'
 
-export default function Profile({ session, onBack, onMenu, onLogout }) {
+export default function Profile({ session, onBack, onMenu, onLogout, onShifts }) {
   return (
     <main className="screen app-screen">
       <BrandHeader onBack={onBack} onMenu={onMenu} />
@@ -18,6 +18,7 @@ export default function Profile({ session, onBack, onMenu, onLogout }) {
         </div>
 
         <div className="settings-list">
+          {onShifts && <button onClick={onShifts}><span>▣</span> המשמרות שלי <b>›</b></button>}
           <button><span>♧</span> התראות <b>›</b></button>
           <button><span>♧</span> שינוי קוד אימות <b>›</b></button>
           <button><span>ⓘ</span> אודות המערכת <b>›</b></button>

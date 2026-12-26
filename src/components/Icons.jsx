@@ -33,3 +33,15 @@ export function FileIcon() {
 export function Person() {
   return <span className="profile-icon">●</span>
 }
+
+export function ClockIcon() {
+  return <span className="home-action-icon clock-icon" aria-hidden="true">◷</span>
+}
+
+export function CalendarXIcon() {
+  return (
+    <span className="home-action-icon calendar-x-icon" aria-hidden="true">
+      ▣<b>✕</b>
+    </span>
+  )
+}

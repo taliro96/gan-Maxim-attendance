@@ -11,6 +11,8 @@ import History from './components/History'
 import LeaveRequest from './components/LeaveRequest'
 import Profile from './components/Profile'
 import ThankYou from './components/ThankYou'
+import MyShifts from './components/MyShifts'
+import ManagerHome from './components/ManagerHome'
 
 const STATUS_CACHE_KEY = 'gan_today_status'
 
@@ -38,7 +40,9 @@ export default function App() {
     : null
 
   const [session, setSession] = useState(saved)
-  const [screen, setScreen] = useState(saved ? 'home' : 'welcome')
+  const [screen, setScreen] = useState(
+    saved ? (saved.role === 'manager' ? 'manager' : 'home') : 'welcome',
+  )
   const [status, setStatus] = useState(cachedStatus)
   const [statusLoading, setStatusLoading] = useState(Boolean(saved && !cachedStatus))
   const [loading, setLoading] = useState(false)
@@ -128,6 +132,7 @@ export default function App() {
         employeeId: result.employeeId,
         name: result.name,
         language: result.language,
+        role: result.role || 'staff',
       }
 
       saveSession(next)
@@ -137,7 +142,7 @@ export default function App() {
       setStatus(nextStatus)
       cacheStatus(next.employeeId, nextStatus)
       setStatusLoading(false)
-      setScreen('home')
+      setScreen(next.role === 'manager' ? 'manager' : 'home')
     } catch (requestError) {
       setError(
         requestError.message === 'NETWORK' ||
@@ -182,6 +187,8 @@ export default function App() {
       if (requestError.message === 'ALREADY_STARTED') {
         await refreshStatus(session)
         setError('כבר התחלת עבודה היום')
+      } else if (requestError.message === 'NO_WORK_SATURDAY') {
+        setError('בשבת לא עובדים — הגן סגור')
       } else {
         setError(
           requestError.message === 'SESSION_EXPIRED'
@@ -291,6 +298,26 @@ export default function App() {
         onStart={startWork}
         onEnd={endWork}
         onMenu={openMenu}
+        onShifts={() => setScreen('shifts')}
+      />
+    )
+  }
+
+  if (screen === 'shifts') {
+    return (
+      <MyShifts
+        session={session}
+        onBack={() => setScreen('home')}
+        onMenu={openMenu}
+      />
+    )
+  }
+
+  if (screen === 'manager') {
+    return (
+      <ManagerHome
+        session={session}
+        onLogout={logout}
       />
     )
   }
@@ -354,6 +381,7 @@ export default function App() {
         onBack={() => setScreen('home')}
         onMenu={openMenu}
         onLogout={logout}
+        onShifts={() => setScreen('shifts')}
       />
     )
   }

@@ -132,8 +132,12 @@ export default function History({ session, onBack, onMenu }) {
 
       setEditing(null)
       await loadHistory()
-    } catch {
-      setSaveError('לא ניתן לשמור את השינויים')
+    } catch (requestError) {
+      setSaveError(
+        requestError.message === 'NO_WORK_SATURDAY'
+          ? 'בשבת לא עובדים — לא ניתן לשמור שעות עבודה'
+          : 'לא ניתן לשמור את השינויים',
+      )
     } finally {
       setSaving(false)
     }
