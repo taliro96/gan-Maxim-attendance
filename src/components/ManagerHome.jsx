@@ -1021,11 +1021,12 @@ ${clone.outerHTML}
               רשומות שכבר נשמרו בתאריך הזה לא נמחקות.
             </p>
             <form className="closed-days-form" onSubmit={addClosedDay}>
-              <div className="closed-days-dates">
-                <label>
-                  מתאריך
+              <div className="closed-days-range">
+                <span className="closed-days-range-title">מתאריך — עד תאריך</span>
+                <div className="closed-days-range-inputs">
                   <input
                     type="date"
+                    aria-label="מתאריך"
                     value={closedDayFrom}
                     onChange={(event) => {
                       const next = event.target.value
@@ -1034,17 +1035,16 @@ ${clone.outerHTML}
                     }}
                     required
                   />
-                </label>
-                <label>
-                  עד תאריך
+                  <span className="closed-days-range-sep" aria-hidden="true">–</span>
                   <input
                     type="date"
+                    aria-label="עד תאריך"
                     min={closedDayFrom || undefined}
                     value={closedDayTo}
                     onChange={(event) => setClosedDayTo(event.target.value)}
                     required
                   />
-                </label>
+                </div>
               </div>
               <label>
                 סיבה (אופציונלי)

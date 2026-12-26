@@ -1795,11 +1795,36 @@ input[type="month"] {
   gap: 10px;
 }
 
-/* שני תאריכי הטווח (מתאריך / עד תאריך) זה לצד זה. */
-.closed-days-dates {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+/* הגדרת הטווח (מתאריך — עד תאריך) בתא אחד: שני השדות באותה שורה. */
+.closed-days-range {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.closed-days-range-title {
+  color: #4f5964;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.closed-days-range-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.closed-days-form .closed-days-range-inputs input {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 14px;
+}
+
+.closed-days-range-sep {
+  flex: none;
+  color: #8a837d;
+  font-weight: 700;
 }
 
 .closed-days-form label {
