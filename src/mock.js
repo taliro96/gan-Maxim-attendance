@@ -7,6 +7,13 @@
 //           אלה — 4444, סשה — 5555
 //   מנהל (אלכס) — 0000
 //
+// התחברות נשארת: session במוקאפ לא פוקע לפי זמן —
+// מי שמתחברת מהטלפון נשארת מחוברת עד שהיא מתנתקת במפורש
+// (התנתקות מוחקת את הטוקן מהמכשיר). טוקן לא מוכר עדיין
+// זורק SESSION_EXPIRED ומחזיר למסך הכניסה.
+// הערה ל-API האמיתי: גם שם תוקף ה-session צריך להיות ארוך
+// (או בלי תפוגה) כדי שההתחברות תישמר באותו אופן.
+//
 // משמרות מתוכננות: ראשון–חמישי בלבד (בשישי ובשבת אין עבודה).
 // בשבת אי אפשר להזין עבודה — startWork / saveManual / updateHistory
 // של שעות עבודה בשבת זורקים NO_WORK_SATURDAY.
@@ -26,7 +33,6 @@
 import { buildPayslip, computeDeductions } from './payroll.js'
 
 export const MOCK_DB_KEY = 'gan_mock_db_v1'
-export const SESSION_TTL_SECONDS = 21600
 
 export const DEMO_PINS = [
   { id: '1', name: 'אנה', pin: '1111' },
@@ -399,12 +405,9 @@ function findSession(db, token) {
   const session = db.sessions.find(
     (item) => item.token === String(token || ''),
   )
+  // אין תפוגה לפי זמן: session נשאר תקף עד התנתקות מפורשת.
+  // טוקן לא מוכר (למשל אחרי איפוס נתוני הדמו) עדיין לא תקף.
   if (!session) throw new Error('SESSION_EXPIRED')
-  if (Date.now() - session.createdAt > SESSION_TTL_SECONDS * 1000) {
-    db.sessions = db.sessions.filter((item) => item.token !== session.token)
-    saveDb(db)
-    throw new Error('SESSION_EXPIRED')
-  }
   return session
 }
 
@@ -460,6 +463,8 @@ function login(db, params) {
 
   if (pin === MANAGER.pin) {
     const token = uid()
+    // התחברות חדשה מחליפה session קודם של אותו משתמש.
+    db.sessions = db.sessions.filter((item) => item.employeeId !== MANAGER.id)
     db.sessions.push({ token, employeeId: MANAGER.id, role: 'manager', createdAt: Date.now() })
     saveDb(db)
     return {
@@ -478,6 +483,8 @@ function login(db, params) {
   if (!employee) throw new Error('INVALID_PIN')
 
   const token = uid()
+  // התחברות חדשה מחליפה session קודם של אותה עובדת.
+  db.sessions = db.sessions.filter((item) => item.employeeId !== employee.id)
   db.sessions.push({ token, employeeId: employee.id, role: 'staff', createdAt: Date.now() })
   saveDb(db)
 
