@@ -228,6 +228,10 @@ export default function ManagerHome({ session, onLogout }) {
   const [roster, setRoster] = useState([])
   const [shifts, setShifts] = useState([])
   const [weekOffset, setWeekOffset] = useState(0)
+  // העתקת משמרות משבוע לשבוע: שבוע היעד ביחס לשבוע המוצג
+  // (ברירת מחדל: השבוע הבא).
+  const [copyTargetOffset, setCopyTargetOffset] = useState(1)
+  const [copySaving, setCopySaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [toast, setToast] = useState(null)
   const [overview, setOverview] = useState(null)
@@ -273,6 +277,17 @@ export default function ManagerHome({ session, onLogout }) {
 
   const weekSunday = useMemo(() => addDays(sundayOf(new Date()), weekOffset * 7), [weekOffset])
   const weekDays = useMemo(() => [0, 1, 2, 3, 4].map((day) => addDays(weekSunday, day)), [weekSunday])
+
+  // שבוע היעד להעתקת משמרות (ביחס לשבוע המוצג).
+  const copyTargetSunday = useMemo(
+    () => addDays(sundayOf(new Date()), (weekOffset + copyTargetOffset) * 7),
+    [weekOffset, copyTargetOffset],
+  )
+  const copyTargetDays = useMemo(
+    () => [0, 1, 2, 3, 4].map((day) => addDays(copyTargetSunday, day)),
+    [copyTargetSunday],
+  )
+  const copyTargetTitle = `${formatDay(copyTargetDays[0])}–${formatDay(copyTargetDays[4])} ${new Intl.DateTimeFormat('he-IL', { month: 'long', year: 'numeric' }).format(copyTargetDays[0])}`
 
   // שבועות החודש המוצג בסיכום העובדות, והשבוע הנוכחי בתוכם
   // (1- רק כשהחודש המוצג הוא החודש הנוכחי).
@@ -470,6 +485,60 @@ export default function ManagerHome({ session, onLogout }) {
       showToast('נשמר ✓')
     } catch {
       showToast('לא ניתן לשמור את המשמרת', 'error')
+    }
+  }
+
+  // העתקת כל משמרות השבוע המוצג לשבוע היעד — כדי שלא יהיה
+  // צורך להזין משמרת־משמרת כל שבוע. אם בשבוע היעד כבר יש
+  // משמרות, שואלים אישור לפני הדריסה (window.confirm — כמו
+  // בהשבתת עובדת). ימים סגורים בשבוע היעד מדולגים.
+  // אחרי העתקה מוצלחת עוברים לשבוע היעד כדי לראות את התוצאה.
+  async function copyWeekShifts() {
+    if (copySaving) return
+    const fromWeekStart = dateKey(weekSunday)
+    const toWeekStart = dateKey(copyTargetSunday)
+    if (fromWeekStart === toWeekStart) {
+      showToast('שבוע היעד הוא אותו שבוע — בחרי שבוע אחר', 'error')
+      return
+    }
+    setCopySaving(true)
+    try {
+      let result = await api('copyShifts', {
+        session: session.session,
+        fromWeekStart,
+        toWeekStart,
+        overwrite: false,
+      })
+      if (result.needsConfirm) {
+        const confirmed = window.confirm(
+          `בשבוע ${copyTargetTitle} כבר יש ${result.existingCount} משמרות. להחליף אותן במשמרות של שבוע ${weekTitle}?`,
+        )
+        if (!confirmed) return
+        result = await api('copyShifts', {
+          session: session.session,
+          fromWeekStart,
+          toWeekStart,
+          overwrite: true,
+        })
+      }
+      if (result.sourceCount === 0) {
+        showToast('אין משמרות בשבוע הזה להעתיק', 'error')
+        return
+      }
+      if (result.copied === 0 && result.skippedClosed > 0) {
+        showToast('לא הועתקו משמרות — כל הימים בשבוע היעד סגורים', 'error')
+        return
+      }
+      const message = [`הועתקו ${result.copied} משמרות לשבוע ${copyTargetTitle} ✓`]
+      if (result.replaced > 0) message.push(`הוחלפו ${result.replaced} משמרות קיימות`)
+      if (result.skippedClosed > 0) message.push(`${result.skippedClosed} דולגו — ימים סגורים`)
+      showToast(message.join(' · '))
+      setWeekOffset((value) => value + copyTargetOffset)
+      setCopyTargetOffset(1)
+    } catch {
+      showToast('לא ניתן להעתיק את המשמרות', 'error')
+    } finally {
+      setCopySaving(false)
     }
   }
 
@@ -1066,6 +1135,44 @@ ${clone.outerHTML}
             <span><i className="shift-kind-badge kind-afternoon" /> צהריים</span>
           </div>
           <p className="shifts-note">בשישי ובשבת הגן סגור — אין משמרות.</p>
+
+          <section className="copy-shifts-card" aria-label="העתקת משמרות">
+            <h3>העתקת משמרות</h3>
+            <p className="copy-shifts-hint">
+              מעתיקה את כל המשמרות של השבוע המוצג ({weekTitle}) לשבוע אחר — בלי להזין אחת־אחת.
+            </p>
+            <div className="copy-shifts-row">
+              <span className="copy-shifts-label">לשבוע:</span>
+              <div className="copy-shifts-nav">
+                <button
+                  type="button"
+                  onClick={() => setCopyTargetOffset((value) => value - 1)}
+                  aria-label="שבוע יעד קודם"
+                >
+                  ‹
+                </button>
+                <b>{copyTargetTitle}</b>
+                <button
+                  type="button"
+                  onClick={() => setCopyTargetOffset((value) => value + 1)}
+                  aria-label="שבוע יעד הבא"
+                >
+                  ›
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="copy-shifts-button"
+              disabled={copySaving || copyTargetOffset === 0}
+              onClick={copyWeekShifts}
+            >
+              {copySaving ? 'מעתיקה…' : `העתקת משמרות לשבוע ${copyTargetTitle}`}
+            </button>
+            {copyTargetOffset === 0 && (
+              <p className="copy-shifts-note">שבוע היעד הוא השבוע המוצג — בחרי שבוע אחר.</p>
+            )}
+          </section>
 
           <section className="closed-days-card" aria-label="ימים סגורים">
             <h3>ימים סגורים</h3>

@@ -909,6 +909,77 @@ function deleteShift(db, params) {
   return { deleted: true }
 }
 
+// העתקת משמרות משבוע לשבוע — כדי שהמנהל לא יצטרך להזין
+// משמרת־משמרת כל שבוע. מעתיקים את כל המשמרות של שבוע המקור
+// (ראשון–חמישי, אותו סוג משמרת) לאותו יום בשבוע בשבוע היעד.
+// אם בשבוע היעד כבר יש משמרות — בלי overwrite מחזירים
+// needsConfirm:true והפרונט שואל אישור לפני הדריסה; עם
+// overwrite מוחקים קודם את כל משמרות שבוע היעד. ימים סגורים
+// (ושבת) בשבוע היעד מדולגים — לא משובצת בהם משמרת.
+function copyShifts(db, params) {
+  requireManager(db, params)
+  const fromWeekStart = String(params.fromWeekStart || '')
+  const toWeekStart = String(params.toWeekStart || '')
+  const overwrite = params.overwrite === true
+  const keyPattern = /^\d{4}-\d{2}-\d{2}$/
+  if (!keyPattern.test(fromWeekStart) || !keyPattern.test(toWeekStart)) {
+    throw new Error('INVALID_COPY_DATA')
+  }
+  const fromSunday = new Date(`${fromWeekStart}T12:00:00`)
+  const toSunday = new Date(`${toWeekStart}T12:00:00`)
+  if (
+    Number.isNaN(fromSunday.getTime()) || Number.isNaN(toSunday.getTime())
+    || fromSunday.getDay() !== 0 || toSunday.getDay() !== 0
+    || fromWeekStart === toWeekStart
+  ) {
+    throw new Error('INVALID_COPY_DATA')
+  }
+  const shifts = Array.isArray(db.shifts) ? db.shifts : []
+  const sourceKeys = [0, 1, 2, 3, 4].map((day) => todayKey(addDays(fromSunday, day)))
+  const targetKeys = [0, 1, 2, 3, 4].map((day) => todayKey(addDays(toSunday, day)))
+  const sourceShifts = shifts.filter((item) => sourceKeys.includes(item.date))
+  const existingTarget = shifts.filter((item) => targetKeys.includes(item.date))
+  if (!overwrite && existingTarget.length > 0) {
+    return {
+      copied: 0,
+      skippedClosed: 0,
+      replaced: 0,
+      sourceCount: sourceShifts.length,
+      existingCount: existingTarget.length,
+      needsConfirm: true,
+    }
+  }
+  let replaced = 0
+  if (overwrite && existingTarget.length > 0) {
+    db.shifts = shifts.filter((item) => !targetKeys.includes(item.date))
+    replaced = existingTarget.length
+  }
+  let copied = 0
+  let skippedClosed = 0
+  for (const shift of sourceShifts) {
+    const dayIndex = sourceKeys.indexOf(shift.date)
+    if (dayIndex === -1) continue
+    const targetDate = targetKeys[dayIndex]
+    if (isSaturdayKey(targetDate) || isClosedDay(db, targetDate)) {
+      skippedClosed += 1
+      continue
+    }
+    const employee = (db.employees || []).find((item) => item.id === shift.employeeId)
+    if (!employee || !employee.active) continue
+    db.shifts.push({ id: uid(), employeeId: shift.employeeId, date: targetDate, kind: shift.kind })
+    copied += 1
+  }
+  saveDb(db)
+  return {
+    copied,
+    skippedClosed,
+    replaced,
+    sourceCount: sourceShifts.length,
+    existingCount: existingTarget.length,
+    needsConfirm: false,
+  }
+}
+
 function getTodayOverview(db, params) {
   requireManager(db, params)
   const today = todayKey()
@@ -1432,6 +1503,8 @@ export async function mockApi(action, params = {}) {
       return { ok: true, ...saveShift(db, params) }
     case 'deleteShift':
       return { ok: true, ...deleteShift(db, params) }
+    case 'copyShifts':
+      return { ok: true, ...copyShifts(db, params) }
     case 'getTodayOverview':
       return { ok: true, ...getTodayOverview(db, params) }
     case 'getMyConfirmations':

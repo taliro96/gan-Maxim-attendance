@@ -1768,6 +1768,94 @@ input[type="month"] {
   font-size: 13px;
 }
 
+/* העתקת משמרות משבוע לשבוע — כרטיס בלשונית המשמרות של המנהל */
+.copy-shifts-card {
+  margin-top: 22px;
+  padding: 16px;
+  border: 1px solid #e8e4de;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.copy-shifts-card h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+
+.copy-shifts-hint {
+  margin: 0 0 12px;
+  color: #6d675f;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.copy-shifts-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.copy-shifts-label {
+  color: #183457;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.copy-shifts-nav {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 38px 1fr 38px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid #e8e4de;
+  border-radius: 12px;
+  background: #fbf9f7;
+}
+
+.copy-shifts-nav b {
+  color: #183457;
+  text-align: center;
+  font-size: 14px;
+}
+
+.copy-shifts-nav button {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: #183457;
+  font-size: 24px;
+  line-height: 1;
+  box-shadow: 0 3px 10px rgba(56, 48, 40, .08);
+}
+
+.copy-shifts-button {
+  width: 100%;
+  min-height: 46px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--pink);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.copy-shifts-button:disabled {
+  opacity: .55;
+}
+
+.copy-shifts-note {
+  margin: 8px 0 0;
+  color: #8a837d;
+  text-align: center;
+  font-size: 13px;
+}
+
 /* ימים סגורים (חגים, חופשות) — ניהול בלשונית המשמרות של המנהל */
 .closed-days-card {
   margin-top: 22px;
