@@ -240,17 +240,44 @@ export default function ManagerHome({ session, onLogout }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, weekOffset, payrollMonth, summaryMonth])
 
-  // Keep the active manager tab fully visible: when the tab changes (or on
-  // first render), scroll the tabs strip so the active button is in view.
-  // Instant on first render, smooth on a user tap.
+  // Keep the active manager tab fully visible: center it in the tabs strip
+  // with explicit scroll math. The previous scrollIntoView({ inline:
+  // 'center' }) approach under-scrolled the last tabs in this RTL row on
+  // iOS Safari (WebKit computes the wrong target for RTL scroll containers),
+  // so "עובדות" stayed cut off ("עובדו") even after tapping it twice.
+  // Instead we measure the button's real position and scroll by the exact
+  // delta — direction-agnostic, so it works in RTL and LTR alike.
+  // Instant on first render, smooth on a user tap. Runs after layout
+  // settles (double rAF) and once more shortly after, in case the first
+  // pass ran before the row measured its final size.
   useEffect(() => {
     const nav = tabsRef.current
     if (!nav) return
-    const active = nav.querySelector('button.active')
-    if (!active) return
-    const behavior = tabsScrolledOnceRef.current ? 'smooth' : 'auto'
-    tabsScrolledOnceRef.current = true
-    active.scrollIntoView({ behavior, inline: 'center', block: 'nearest' })
+    const centerActiveTab = () => {
+      const active = nav.querySelector('button.active')
+      if (!active) return
+      const navRect = nav.getBoundingClientRect()
+      const btnRect = active.getBoundingClientRect()
+      const delta = (btnRect.left + btnRect.width / 2) - (navRect.left + navRect.width / 2)
+      if (Math.abs(delta) < 1) return
+      const maxScroll = nav.scrollWidth - nav.clientWidth
+      if (maxScroll <= 0) return
+      const isRtl = getComputedStyle(nav).direction === 'rtl'
+      const target = isRtl
+        ? Math.max(-maxScroll, Math.min(0, nav.scrollLeft + delta))
+        : Math.max(0, Math.min(maxScroll, nav.scrollLeft + delta))
+      nav.scrollTo({ left: target, behavior: tabsScrolledOnceRef.current ? 'smooth' : 'auto' })
+      tabsScrolledOnceRef.current = true
+    }
+    let raf1 = 0
+    let raf2 = 0
+    const timer = window.setTimeout(centerActiveTab, 120)
+    raf1 = requestAnimationFrame(() => { raf2 = requestAnimationFrame(centerActiveTab) })
+    return () => {
+      cancelAnimationFrame(raf1)
+      cancelAnimationFrame(raf2)
+      window.clearTimeout(timer)
+    }
   }, [tab])
 
   function shiftFor(employeeId, key) {
