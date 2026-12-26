@@ -1849,6 +1849,24 @@ input[type="month"] {
   opacity: .55;
 }
 
+/* בחירת שבוע יעד אחר — קישור קטן מתחת לכפתור הראשי */
+.copy-shifts-other-toggle {
+  display: block;
+  margin: 10px auto 0;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--pink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.copy-shifts-other {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed #e8e4de;
+}
+
 .copy-shifts-note {
   margin: 8px 0 0;
   color: #8a837d;
