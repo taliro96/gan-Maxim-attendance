@@ -80,9 +80,22 @@ export default function MyShifts({ session, onBack, onMenu }) {
     return map
   }, [shifts])
 
+  // מפת תאריך ← יום סגור, מורחבת מטווחים (יום בודד = טווח של יום אחד).
   const closedByDate = useMemo(() => {
     const map = new Map()
-    for (const day of closedDays) map.set(day.date, day)
+    for (const item of closedDays) {
+      const from = String(item.from || item.date || '')
+      const to = String(item.to || item.date || from)
+      if (!from || !to || from > to) continue
+      const start = new Date(`${from}T12:00:00`)
+      const end = new Date(`${to}T12:00:00`)
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) continue
+      const cursor = new Date(start)
+      while (cursor <= end) {
+        map.set(dateKey(cursor), { reason: item.reason || '' })
+        cursor.setDate(cursor.getDate() + 1)
+      }
+    }
     return map
   }, [closedDays])
 

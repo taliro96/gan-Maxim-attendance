@@ -238,7 +238,16 @@ export default function Home({
   const monthIndex = monthDate.getMonth()
   const todayKey = dateKey(now.getFullYear(), now.getMonth(), now.getDate())
   const recordsByDay = useMemo(() => getRecordsByDay(history), [history])
-  const closedDaysMap = useMemo(() => new Map(closedDays.map((item) => [item.date, item.reason || ''])), [closedDays])
+  // מפת תאריך ← סיבה, מורחבת מטווחים סגורים (יום בודד = טווח של יום אחד).
+  const closedDaysMap = useMemo(() => {
+    const map = new Map()
+    for (const item of closedDays) {
+      const from = String(item.from || item.date || '')
+      const to = String(item.to || item.date || from)
+      for (const key of daysInclusive(from, to)) map.set(key, item.reason || '')
+    }
+    return map
+  }, [closedDays])
   const cells = useMemo(() => buildCalendar(year, monthIndex), [year, monthIndex])
   const monthAttendance = useMemo(() => {
     const keys = new Set()
@@ -568,7 +577,14 @@ export default function Home({
                 >
                   <span className="calendar-day-number">{cell.day}</span>
                   {isSaturday && !cell.outside && <span className="calendar-day-closed">{t('closed')}</span>}
-                  {isClosed && !cell.outside && <span className="calendar-day-closed">{t('closed')}</span>}
+                  {isClosed && !isSaturday && !cell.outside && (
+                    <span
+                      className="calendar-day-closed"
+                      title={closedDaysMap.get(cell.key) || t('closed')}
+                    >
+                      {closedDaysMap.get(cell.key) || t('closed')}
+                    </span>
+                  )}
                   {!isSaturday && !isClosed && kind === 'attendance' && <span className="calendar-day-dot attendance" />}
                   {!isSaturday && !isClosed && kind === 'none' && !cell.outside && <span className="calendar-day-dot none" />}
                   {!isSaturday && !isClosed && kind === 'vacation' && <span className="calendar-day-symbol vacation">☂</span>}
@@ -658,7 +674,12 @@ export default function Home({
                   <div className="saturday-note">{t('saturdayDayNote')}</div>
                 )}
                 {selectedIsClosed && !selectedIsSaturday && (
-                  <div className="saturday-note">{t('closedDayDayNote')}{closedDaysMap.get(selectedDay) ? ` — ${closedDaysMap.get(selectedDay)}` : ''}</div>
+                  <div className="saturday-note">
+                    {t('closedDayDayNote')}
+                    {closedDaysMap.get(selectedDay) ? (
+                      <> — <strong>{closedDaysMap.get(selectedDay)}</strong></>
+                    ) : ''}
+                  </div>
                 )}
                 <div className="calendar-add-actions">
                   <button type="button" className="calendar-add-button hours" onClick={openNewManual} disabled={selectedIsSaturday || selectedIsClosed}>{t('addHours')}</button>

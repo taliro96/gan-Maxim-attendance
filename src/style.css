@@ -71,6 +71,10 @@ button:disabled {
   width: min(100%, 520px);
   min-height: 100vh;
   margin: 0 auto;
+  /* אזור הסטטוס של האייפון (viewport-fit=cover): התוכן מתחיל מתחתיו,
+     כדי ששום כותרת לא תגלוש מתחת לשעון / Dynamic Island. על דסקטופ
+     ואנדרואיד בלי safe-area הערך 0 ואין שינוי. */
+  padding-top: env(safe-area-inset-top, 0px);
   /* overflow: clip (ולא hidden) — חותך תוכן חורג בדיוק כמו hidden,
      אבל לא יוצר מיכל גלילה, ולכן position: sticky בפנים עובד מול גלילת הדף. */
   overflow: clip;
@@ -1260,7 +1264,13 @@ button:disabled {
 }
 
 .calendar-day-closed {
+  display: block;
+  max-width: 100%;
   margin-top: 5px;
+  padding: 0 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 10px;
   line-height: 1;
   font-weight: 800;
@@ -1780,6 +1790,13 @@ input[type="month"] {
   gap: 10px;
 }
 
+/* שני תאריכי הטווח (מתאריך / עד תאריך) זה לצד זה. */
+.closed-days-dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
 .closed-days-form label {
   display: flex;
   flex-direction: column;
@@ -1866,14 +1883,20 @@ input[type="month"] {
 .manager-screen { padding-bottom: 40px; }
 
 /* כותרת + טאבים דביקים בראש מסך המנהל (בלי תפריט המבורגר):
-   נשארים גלויים בגלילה. הרקע אטום לגמרי (בלי blur ובלי שקיפות),
-   וה-padding העליון מכבד את אזור הסטטוס של האייפון (viewport-fit=cover),
-   כדי שהלוגו לא יגלוש מתחת לטשטוש שורת הסטטוס. */
+   נשארים גלויים בגלילה. הרקע אטום לגמרי (בלי blur ובלי שקיפות).
+   אזור הסטטוס (safe-area) חי ב-offset הדביק עצמו (top) וב-padding של
+   .screen — לא כ-padding פנימי של האלמנט הדביק: כשה-padding היה בתוך
+   האלמנט הדביק, ב-iOS (PWA) החלק העליון של הכותרת נחתך אחרי גלילה.
+   הסיבה העמוקה היא באג ידוע ב-WebKit של iOS 26: אחרי סגירת המקלדת,
+   visualViewport.offsetTop עלול להישאר תקוע על ערך חיובי (בדרך כלל
+   24–47px), ואלמנטים sticky/fixed נמשכים גבוה מדי ונחתכים מתחת
+   לשורת הסטטוס. App.jsx מפצה על הסטייה במשתנה --vv-offset-top
+   (נמדד מ-window.visualViewport כשהמקלדת סגורה), וה-top כאן מוסיף
+   אותו — כך הכותרת נשארת גלויה במלואה גם כשהבאג קורה. */
 .manager-sticky-top {
   position: sticky;
-  top: 0;
+  top: calc(env(safe-area-inset-top, 0px) + var(--vv-offset-top, 0px));
   z-index: 900;
-  padding-top: env(safe-area-inset-top, 0px);
   background: var(--cream);
   border-bottom: 1px solid #efe9e0;
 }

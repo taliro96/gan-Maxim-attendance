@@ -47,6 +47,35 @@ function formatDay(date) {
   return new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'numeric' }).format(date)
 }
 
+function isDateClosed(closedDays, key) {
+  return (closedDays || []).some((item) => {
+    const from = String(item.from || item.date || '')
+    const to = String(item.to || item.date || from)
+    return from && to && from <= key && key <= to
+  })
+}
+
+function closedReasonFor(closedDays, key) {
+  const item = (closedDays || []).find((entry) => {
+    const from = String(entry.from || entry.date || '')
+    const to = String(entry.to || entry.date || from)
+    return from && to && from <= key && key <= to
+  })
+  return item ? item.reason || '' : ''
+}
+
+// תצוגת טווח סגור: "יום א׳, 25.12" לטווח של יום אחד,
+// "25.12–31.12.2026" לאותה שנה, "28.12.2026 – 02.01.2027" למעבר שנה.
+function formatClosedRange(from, to) {
+  if (!to || to === from) return formatDateLong(from)
+  const fromDate = new Date(`${from}T12:00:00`)
+  const toDate = new Date(`${to}T12:00:00`)
+  if (fromDate.getFullYear() === toDate.getFullYear()) {
+    return `${formatDay(fromDate)}–${formatDay(toDate)}.${toDate.getFullYear()}`
+  }
+  return `${formatDay(fromDate)}.${fromDate.getFullYear()} – ${formatDay(toDate)}.${toDate.getFullYear()}`
+}
+
 function formatDateLong(dateKeyValue) {
   return new Intl.DateTimeFormat('he-IL', {
     weekday: 'short',
@@ -186,8 +215,10 @@ export default function ManagerHome({ session, onLogout }) {
   const [overviewClosedDay, setOverviewClosedDay] = useState(false)
   const [overviewClosedReason, setOverviewClosedReason] = useState('')
   // ימים סגורים שהמנהל מגדיר (חגים, חופשות) — מתנהגים כמו שבת.
+  // כל רשומה היא טווח: { id, from, to, reason }; יום בודד = from === to.
   const [closedDays, setClosedDays] = useState([])
-  const [closedDayDate, setClosedDayDate] = useState('')
+  const [closedDayFrom, setClosedDayFrom] = useState('')
+  const [closedDayTo, setClosedDayTo] = useState('')
   const [closedDayReason, setClosedDayReason] = useState('')
   const [closedDaySaving, setClosedDaySaving] = useState(false)
   const [payroll, setPayroll] = useState(null)
@@ -377,7 +408,7 @@ export default function ManagerHome({ session, onLogout }) {
   }
 
   async function cycleShift(employeeId, key) {
-    if (closedDays.some((item) => item.date === key)) {
+    if (isDateClosed(closedDays, key)) {
       showToast('ביום סגור לא ניתן לשבץ משמרת', 'error')
       return
     }
@@ -414,24 +445,29 @@ export default function ManagerHome({ session, onLogout }) {
     }
   }
 
-  // הוספת יום סגור (חג, חופשה). שבת כבר סגורה תמיד, ויום שכבר
-  // מוגדר כסגור לא מתווסף שוב — השרת מחזיר INVALID_CLOSED_DAY.
+  // הוספת ימים סגורים (חג, חופשה) — יום בודד או טווח תאריכים.
+  // שבת כבר סגורה תמיד, וטווח שחופף לטווח קיים נדחה על ידי השרת
+  // (INVALID_CLOSED_DAY) — לא ממזגים אוטומטית.
   async function addClosedDay(event) {
     event.preventDefault()
-    if (!closedDayDate || closedDaySaving) return
+    const from = closedDayFrom
+    const to = closedDayTo || closedDayFrom
+    if (!from || closedDaySaving) return
     setClosedDaySaving(true)
     try {
       const result = await api('addClosedDay', {
         session: session.session,
-        date: closedDayDate,
+        from,
+        to,
         reason: closedDayReason,
       })
-      setClosedDays((list) => [...list, result.closedDay].sort((a, b) => String(a.date).localeCompare(String(b.date))))
-      setClosedDayDate('')
+      setClosedDays((list) => [...list, result.closedDay].sort((a, b) => String(a.from || a.date).localeCompare(String(b.from || b.date))))
+      setClosedDayFrom('')
+      setClosedDayTo('')
       setClosedDayReason('')
-      showToast('יום סגור נוסף ✓')
+      showToast(from === to ? 'יום סגור נוסף ✓' : 'טווח ימים סגורים נוסף ✓')
     } catch {
-      showToast('לא ניתן להוסיף את היום — בדקי שהתאריך תקין, לא שבת, ולא יום שכבר סגור', 'error')
+      showToast('לא ניתן להוסיף — בדקי שהתאריכים תקינים, שהטווח לא כולל רק שבת, ושאין חפיפה עם ימים סגורים קיימים', 'error')
     } finally {
       setClosedDaySaving(false)
     }
@@ -938,15 +974,17 @@ ${clone.outerHTML}
                 {weekDays.map((day) => {
                   const key = dateKey(day)
                   const shift = shiftFor(employee.id, key)
-                  const isClosed = closedDays.some((item) => item.date === key)
+                  const isClosed = isDateClosed(closedDays, key)
                   if (isClosed) {
+                    const closedReason = closedReasonFor(closedDays, key)
                     return (
                       <button
                         key={key}
                         type="button"
                         className="shift-board-cell closed"
                         disabled
-                        aria-label={`יום סגור ב-${formatDay(day)}`}
+                        aria-label={`יום סגור ב-${formatDay(day)}${closedReason ? ` — ${closedReason}` : ''}`}
+                        title={closedReason || undefined}
                       >
                         סגור
                       </button>
@@ -978,14 +1016,36 @@ ${clone.outerHTML}
           <section className="closed-days-card" aria-label="ימים סגורים">
             <h3>ימים סגורים</h3>
             <p className="closed-days-hint">
-              חגים וימי חופשה של הגן. ביום סגור אי אפשר להזין עבודה או לשבץ משמרת — בדיוק כמו בשבת.
+              חגים וימי חופשה של הגן — אפשר להגדיר יום בודד או טווח תאריכים.
+              ביום סגור אי אפשר להזין עבודה או לשבץ משמרת — בדיוק כמו בשבת.
               רשומות שכבר נשמרו בתאריך הזה לא נמחקות.
             </p>
             <form className="closed-days-form" onSubmit={addClosedDay}>
-              <label>
-                תאריך
-                <input type="date" value={closedDayDate} onChange={(event) => setClosedDayDate(event.target.value)} required />
-              </label>
+              <div className="closed-days-dates">
+                <label>
+                  מתאריך
+                  <input
+                    type="date"
+                    value={closedDayFrom}
+                    onChange={(event) => {
+                      const next = event.target.value
+                      setClosedDayFrom(next)
+                      if (!closedDayTo || closedDayTo < next) setClosedDayTo(next)
+                    }}
+                    required
+                  />
+                </label>
+                <label>
+                  עד תאריך
+                  <input
+                    type="date"
+                    min={closedDayFrom || undefined}
+                    value={closedDayTo}
+                    onChange={(event) => setClosedDayTo(event.target.value)}
+                    required
+                  />
+                </label>
+              </div>
               <label>
                 סיבה (אופציונלי)
                 <input
@@ -995,8 +1055,8 @@ ${clone.outerHTML}
                   onChange={(event) => setClosedDayReason(event.target.value)}
                 />
               </label>
-              <button type="submit" disabled={closedDaySaving || !closedDayDate}>
-                {closedDaySaving ? 'מוסיף…' : 'הוספת יום סגור'}
+              <button type="submit" disabled={closedDaySaving || !closedDayFrom}>
+                {closedDaySaving ? 'מוסיף…' : 'הוספת ימים סגורים'}
               </button>
             </form>
             {closedDays.length === 0 ? (
@@ -1006,14 +1066,14 @@ ${clone.outerHTML}
                 {closedDays.map((item) => (
                   <li key={item.id}>
                     <span>
-                      <strong>{formatDateLong(item.date)}</strong>
+                      <strong>{formatClosedRange(item.from || item.date, item.to || item.date)}</strong>
                       {item.reason ? ` — ${item.reason}` : ''}
                     </span>
                     <button
                       type="button"
                       className="closed-days-delete"
                       onClick={() => deleteClosedDay(item.id)}
-                      aria-label={`מחיקת יום סגור ב-${formatDateLong(item.date)}`}
+                      aria-label={`מחיקת ימים סגורים ב-${formatClosedRange(item.from || item.date, item.to || item.date)}`}
                     >
                       ×
                     </button>

@@ -80,6 +80,33 @@ export default function App() {
     document.documentElement.dir = effLang === 'ru' ? 'ltr' : 'rtl'
   }, [effLang])
 
+  // iOS 26 (WebKit): אחרי סגירת המקלדת, visualViewport.offsetTop עלול
+  // להישאר תקוע על ערך חיובי, ואז כותרות sticky נמשכות גבוה מדי ונחתכות
+  // מתחת לשורת הסטטוס. מפצים על הסטייה במשתנה CSS ש-.manager-sticky-top
+  // מוסיף ל-top שלו. כשהמקלדת פתוחה באמת (גובה ה-viewport קטן בהרבה)
+  // לא מפצים. בדפדפנים בלי visualViewport (או בלי הבאג) הערך נשאר 0.
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return
+    let lastOffset = -1
+    function syncViewportOffset() {
+      const keyboardOpen = window.innerHeight - vv.height > 120
+      const offset = !keyboardOpen && vv.offsetTop > 0 ? Math.round(vv.offsetTop) : 0
+      if (offset === lastOffset) return
+      lastOffset = offset
+      document.documentElement.style.setProperty('--vv-offset-top', `${offset}px`)
+    }
+    vv.addEventListener('resize', syncViewportOffset)
+    vv.addEventListener('scroll', syncViewportOffset)
+    window.addEventListener('resize', syncViewportOffset)
+    syncViewportOffset()
+    return () => {
+      vv.removeEventListener('resize', syncViewportOffset)
+      vv.removeEventListener('scroll', syncViewportOffset)
+      window.removeEventListener('resize', syncViewportOffset)
+    }
+  }, [])
+
   useEffect(() => {
     function handleSessionExpired() {
       clearSession()

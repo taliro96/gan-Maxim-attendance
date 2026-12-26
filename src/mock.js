@@ -13,6 +13,7 @@
 // ימים סגורים שהמנהל מגדיר (חגים, חופשות) מתנהגים בדיוק כמו שבת:
 // startWork / saveManual / updateHistory / saveShift של יום סגור
 // זורקים NO_WORK_CLOSED_DAY. היעדרות עדיין מותרת.
+// יום סגור יכול להיות יום בודד או טווח תאריכים ({ from, to }).
 //
 // למעבר ל-API האמיתי: ב-src/api.js לשנות את USE_MOCK ל-false
 // ולעדכן את API_URL לכתובת שרת ה-API. אין צורך לשנות את הקובץ הזה.
@@ -132,9 +133,22 @@ function isSaturdayKey(key) {
 }
 
 // יום סגור שהמנהל הגדיר (חג, חופשה וכדומה).
+// נשמר כטווחים: { id, from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', reason }.
+// יום בודד הוא טווח שבו from === to. רשומות ישנות בפורמט { date }
+// מומרות בטעינה (loadDb) לטווח של יום אחד.
 function isClosedDay(db, key) {
+  return findClosedDay(db, key) != null
+}
+
+function findClosedDay(db, key) {
   const days = Array.isArray(db.closedDays) ? db.closedDays : []
-  return days.some((item) => item.date === String(key || ''))
+  const target = String(key || '')
+  if (!target) return undefined
+  return days.find((item) => {
+    const from = String(item.from || item.date || '')
+    const to = String(item.to || item.date || from)
+    return from && to && from <= target && target <= to
+  })
 }
 
 function daysInclusiveKeys(from, to) {
@@ -321,6 +335,17 @@ function loadDb() {
         if (!Array.isArray(parsed.shifts)) parsed.shifts = seedShifts()
         if (!parsed.employer) parsed.employer = defaultEmployer()
         if (!Array.isArray(parsed.closedDays)) parsed.closedDays = []
+        // נרמול ימים סגורים לטווחים: רשומות ישנות בפורמט { date }
+        // הופכות לטווח של יום אחד ({ from: date, to: date }).
+        parsed.closedDays = parsed.closedDays
+          .map((item) => {
+            if (!item || typeof item !== 'object') return null
+            const from = String(item.from || item.date || '')
+            const to = String(item.to || item.date || from)
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) return null
+            return { id: String(item.id || uid()), from, to, reason: String(item.reason || '') }
+          })
+          .filter(Boolean)
         if (!Array.isArray(parsed.confirmations)) parsed.confirmations = []
         for (const employee of parsed.employees) {
           if (employee.idNumber == null) employee.idNumber = ''
@@ -702,9 +727,16 @@ function getShifts(db, params) {
   // ימים סגורים בטווח המבוקש — כדי שהפרונט יציג אותם כסגורים
   // (בלוח המשמרות של המנהל וב"המשמרות שלי" של העובדת).
   const closedDays = (Array.isArray(db.closedDays) ? db.closedDays : [])
-    .filter((item) => (!from || item.date >= from) && (!to || item.date <= to))
-    .map((item) => ({ id: item.id, date: item.date, reason: item.reason || '' }))
-    .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+    .filter((item) => {
+      const rangeFrom = String(item.from || item.date || '')
+      const rangeTo = String(item.to || item.date || rangeFrom)
+      if (!rangeFrom || !rangeTo) return false
+      if (from && rangeTo < from) return false
+      if (to && rangeFrom > to) return false
+      return true
+    })
+    .map((item) => ({ id: item.id, from: String(item.from || item.date || ''), to: String(item.to || item.date || item.from || ''), reason: item.reason || '' }))
+    .sort((a, b) => String(a.from).localeCompare(String(b.from)))
   return { shifts, closedDays }
 }
 
@@ -900,7 +932,11 @@ function getTodayOverview(db, params) {
       }
     })
   const closedToday = (Array.isArray(db.closedDays) ? db.closedDays : []).find(
-    (item) => item.date === today,
+    (item) => {
+      const rangeFrom = String(item.from || item.date || '')
+      const rangeTo = String(item.to || item.date || rangeFrom)
+      return rangeFrom && rangeTo && rangeFrom <= today && today <= rangeTo
+    },
   )
   return {
     date: today,
@@ -1268,23 +1304,42 @@ function getPayrollFull(db, params) {
 function getClosedDays(db, params) {
   findSession(db, params.session)
   const days = (Array.isArray(db.closedDays) ? db.closedDays : [])
-    .map((item) => ({ id: item.id, date: item.date, reason: item.reason || '' }))
-    .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+    .map((item) => ({ id: item.id, from: String(item.from || item.date || ''), to: String(item.to || item.date || item.from || ''), reason: item.reason || '' }))
+    .sort((a, b) => String(a.from).localeCompare(String(b.from)))
   return { closedDays: days }
 }
 
 function addClosedDay(db, params) {
   requireManager(db, params)
-  const date = String(params.date || '')
+  // טווח סגור: מתאריך עד תאריך. יום בודד הוא טווח שבו from === to.
+  // לתאימות לאחור מקבלים גם date בודד.
+  const from = String(params.from || params.date || '')
+  const to = String(params.to || params.date || from)
   const reason = String(params.reason || '').trim()
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('INVALID_CLOSED_DAY')
-  const parsed = new Date(`${date}T12:00:00`)
-  if (Number.isNaN(parsed.getTime())) throw new Error('INVALID_CLOSED_DAY')
-  // שבת כבר סגורה תמיד — אין טעם להגדיר אותה שוב.
-  if (isSaturdayKey(date)) throw new Error('INVALID_CLOSED_DAY')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) {
+    throw new Error('INVALID_CLOSED_DAY')
+  }
+  const fromDate = new Date(`${from}T12:00:00`)
+  const toDate = new Date(`${to}T12:00:00`)
+  if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+    throw new Error('INVALID_CLOSED_DAY')
+  }
+  // שבת כבר סגורה תמיד — טווח שכולו שבתות לא מתווסף.
+  // שבתות בתוך טווח (למשל שבוע חג שכולל שבת) פשוט כבר סגורות, וזה בסדר.
+  const keys = daysInclusiveKeys(from, to)
+  if (keys.length === 0 || keys.every((key) => isSaturdayKey(key))) {
+    throw new Error('INVALID_CLOSED_DAY')
+  }
   const days = Array.isArray(db.closedDays) ? db.closedDays : []
-  if (days.some((item) => item.date === date)) throw new Error('INVALID_CLOSED_DAY')
-  const entry = { id: uid(), date, reason }
+  // חפיפה עם טווח קיים נדחית — לא ממזגים אוטומטית, כדי שהרשימה
+  // תישאר בדיוק מה שהמנהל הגדיר.
+  const overlaps = days.some((item) => {
+    const rangeFrom = String(item.from || item.date || '')
+    const rangeTo = String(item.to || item.date || rangeFrom)
+    return rangeFrom && rangeTo && rangeFrom <= to && from <= rangeTo
+  })
+  if (overlaps) throw new Error('INVALID_CLOSED_DAY')
+  const entry = { id: uid(), from, to, reason }
   days.push(entry)
   db.closedDays = days
   saveDb(db)
@@ -1294,11 +1349,16 @@ function addClosedDay(db, params) {
 function deleteClosedDay(db, params) {
   requireManager(db, params)
   const days = Array.isArray(db.closedDays) ? db.closedDays : []
-  const index = days.findIndex(
-    (item) =>
-      item.id === String(params.closedDayId || '') ||
-      item.date === String(params.date || ''),
-  )
+  // שימו לב: הגיבוי לפי תאריך חל רק כשנשלח תאריך — אחרת
+  // String(undefined) === '' היה מתאים לרשומה הראשונה.
+  const index = days.findIndex((item) => {
+    if (params.closedDayId && item.id === String(params.closedDayId)) return true
+    if (params.date) {
+      const date = String(params.date)
+      return String(item.from || '') === date || String(item.date || '') === date
+    }
+    return false
+  })
   if (index === -1) throw new Error('CLOSED_DAY_NOT_FOUND')
   days.splice(index, 1)
   db.closedDays = days
