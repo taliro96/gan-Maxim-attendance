@@ -142,6 +142,14 @@ function currentMonthKey() {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}`
 }
 
+// תאריך אישור (ISO) לתצוגה: DD/MM/YYYY.
+function formatConfirmedDate(iso) {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)
+}
+
 function emptyEmployeeForm() {
   return {
     id: null,
@@ -179,6 +187,8 @@ export default function ManagerHome({ session, onLogout }) {
   const [payrollMonth, setPayrollMonth] = useState(currentMonthKey)
   const [summary, setSummary] = useState(null)
   const [summaryMonth, setSummaryMonth] = useState(currentMonthKey)
+  // מצב אישור שעות חודשי לכל עובדת בחודש המוצג (מזהה עובדת -> סטטוס).
+  const [confirmations, setConfirmations] = useState({})
   const [expandedSummary, setExpandedSummary] = useState({})
   // אינדקס השבוע המוצג בימי הנוכחות של כל עובדת בסיכום (שבוע אחד בכל פעם).
   const [summaryWeekIndex, setSummaryWeekIndex] = useState({})
@@ -283,8 +293,16 @@ export default function ManagerHome({ session, onLogout }) {
   async function loadSummary(month) {
     setLoading(true)
     try {
-      const result = await api('getEmployeeSummary', { session: session.session, month })
+      const [result, confirmationsResult] = await Promise.all([
+        api('getEmployeeSummary', { session: session.session, month }),
+        api('getConfirmations', { session: session.session, month }),
+      ])
       setSummary(result)
+      const map = {}
+      for (const item of confirmationsResult.confirmations || []) {
+        map[item.employeeId] = item
+      }
+      setConfirmations(map)
     } catch {
       showToast('לא ניתן לטעון את סיכום העובדות', 'error')
     } finally {
@@ -976,6 +994,17 @@ ${clone.outerHTML}
                   <div><span>ימי חופשה</span><strong>{employee.vacationDays}</strong></div>
                   <div><span>ימי מחלה</span><strong>{employee.sickDays}</strong></div>
                 </div>
+                {(() => {
+                  const confirmation = confirmations[employee.employeeId]
+                  const confirmed = confirmation?.status === 'confirmed'
+                  return (
+                    <div className={`summary-confirmation ${confirmed ? 'confirmed' : 'pending'}`}>
+                      {confirmed
+                        ? `אישור שעות: אושר ✓ · ${formatConfirmedDate(confirmation.confirmedAt)}`
+                        : 'אישור שעות: ממתין לאישור'}
+                    </div>
+                  )
+                })()}
                 <button
                   type="button"
                   className="summary-toggle"
