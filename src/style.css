@@ -1795,36 +1795,132 @@ input[type="month"] {
   gap: 10px;
 }
 
-/* הגדרת הטווח (מתאריך — עד תאריך) בתא אחד: שני השדות באותה שורה. */
-.closed-days-range {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+/* לוח שנה קטן לבחירת טווח ימים סגורים בלחיצות: לחיצה ראשונה —
+   תחילת הטווח, לחיצה שנייה — סופו. */
+.mini-cal {
+  padding: 12px;
+  border: 1px solid #e8e4de;
+  border-radius: 14px;
+  background: #fbf9f7;
 }
 
-.closed-days-range-title {
+.mini-cal-header {
+  display: grid;
+  grid-template-columns: 38px 1fr 38px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.mini-cal-header h4 {
+  margin: 0;
+  color: #183457;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.mini-cal-arrow {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: #183457;
+  font-size: 26px;
+  line-height: 1;
+  box-shadow: 0 4px 12px rgba(56, 48, 40, .08);
+}
+
+.mini-cal-weekdays,
+.mini-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.mini-cal-weekdays {
+  margin-bottom: 5px;
+}
+
+.mini-cal-weekdays div {
+  color: #17263e;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.mini-cal-grid { gap: 4px; }
+
+.mini-cal-day {
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  border: 1px solid #e8e5df;
+  border-radius: 10px;
+  background: #fff;
+  color: #17263e;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.mini-cal-day.outside {
+  border-color: transparent;
+  background: transparent;
+  color: #c9c6c1;
+}
+
+.mini-cal-day.saturday {
+  background: #f3f1ee;
+  color: #a8a49e;
+}
+
+.mini-cal-day.in-range {
+  background: #ffe3ec;
+  border-color: #f7b8c8;
+  color: #b3124f;
+}
+
+.mini-cal-day.already-closed {
+  background: #f3f1ee;
+  border-color: #e3dfd9;
+  color: #a8a49e;
+}
+
+.mini-cal-day.range-edge {
+  background: #e84393;
+  border-color: #e84393;
+  color: #fff;
+}
+
+.mini-cal-day.today {
+  box-shadow: 0 0 0 2px rgba(255, 98, 125, .35);
+}
+
+.mini-cal-selection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+  margin: 10px 0 0;
   color: #4f5964;
   font-size: 13px;
   font-weight: 700;
+  line-height: 1.4;
 }
 
-.closed-days-range-inputs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.closed-days-form .closed-days-range-inputs input {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 0 8px;
-  font-size: 14px;
-}
-
-.closed-days-range-sep {
+.mini-cal-clear {
   flex: none;
-  color: #8a837d;
-  font-weight: 700;
+  border: 0;
+  padding: 2px 4px;
+  background: none;
+  color: #e84393;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
 }
 
 .closed-days-form label {

@@ -64,6 +64,27 @@ function closedReasonFor(closedDays, key) {
   return item ? item.reason || '' : ''
 }
 
+// לוח חודשי קטן לבחירת טווח ימים סגורים — תאים כולל ימי שוליים
+// מהחודש הקודם/הבא (מסומנים outside, לא לחיצים).
+function buildMiniCalendar(year, monthIndex) {
+  const firstDay = new Date(year, monthIndex, 1).getDay()
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate()
+  const cells = []
+  for (let i = 0; i < firstDay; i += 1) {
+    const day = new Date(year, monthIndex, -firstDay + i + 1)
+    cells.push({ key: dateKey(day), day: day.getDate(), outside: true })
+  }
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    cells.push({ key: dateKey(new Date(year, monthIndex, day)), day, outside: false })
+  }
+  const trailing = (7 - (cells.length % 7)) % 7
+  for (let i = 1; i <= trailing; i += 1) {
+    const day = new Date(year, monthIndex + 1, i)
+    cells.push({ key: dateKey(day), day: day.getDate(), outside: true })
+  }
+  return cells
+}
+
 // תצוגת טווח סגור: "יום א׳, 25.12" לטווח של יום אחד,
 // "25.12–31.12.2026" לאותה שנה, "28.12.2026 – 02.01.2027" למעבר שנה.
 function formatClosedRange(from, to) {
@@ -217,8 +238,15 @@ export default function ManagerHome({ session, onLogout }) {
   // ימים סגורים שהמנהל מגדיר (חגים, חופשות) — מתנהגים כמו שבת.
   // כל רשומה היא טווח: { id, from, to, reason }; יום בודד = from === to.
   const [closedDays, setClosedDays] = useState([])
-  const [closedDayFrom, setClosedDayFrom] = useState('')
-  const [closedDayTo, setClosedDayTo] = useState('')
+  // בחירת טווח ימים סגורים בלחיצות על לוח שנה: לחיצה ראשונה — התחלה,
+  // לחיצה שנייה — סוף. יום בודד = לחיצה פעמיים על אותו יום (או אישור
+  // עם התחלה בלבד — הסוף שווה להתחלה).
+  const [closedCalMonth, setClosedCalMonth] = useState(() => {
+    const now = new Date()
+    return new Date(now.getFullYear(), now.getMonth(), 1)
+  })
+  const [closedPickStart, setClosedPickStart] = useState('')
+  const [closedPickEnd, setClosedPickEnd] = useState('')
   const [closedDayReason, setClosedDayReason] = useState('')
   const [closedDaySaving, setClosedDaySaving] = useState(false)
   const [payroll, setPayroll] = useState(null)
@@ -445,13 +473,40 @@ export default function ManagerHome({ session, onLogout }) {
     }
   }
 
+  // לחיצה על יום בלוח בחירת הטווח: ראשונה — התחלה, שנייה — סוף.
+  // לחיצה שנייה לפני ההתחלה מתחילה בחירה חדשה; לחיצה שלישית גם.
+  // לחיצה פעמיים על אותו יום = טווח של יום אחד. לחיצה על יום שכבר
+  // מוגדר כסגור לא משנה את הבחירה.
+  function pickClosedDay(key) {
+    if (isDateClosed(closedDays, key)) {
+      showToast('היום הזה כבר מוגדר כסגור', 'error')
+      return
+    }
+    if (!closedPickStart || closedPickEnd) {
+      setClosedPickStart(key)
+      setClosedPickEnd('')
+    } else if (key === closedPickStart) {
+      setClosedPickEnd(key)
+    } else if (key < closedPickStart) {
+      setClosedPickStart(key)
+      setClosedPickEnd('')
+    } else {
+      setClosedPickEnd(key)
+    }
+  }
+
+  function clearClosedPick() {
+    setClosedPickStart('')
+    setClosedPickEnd('')
+  }
+
   // הוספת ימים סגורים (חג, חופשה) — יום בודד או טווח תאריכים.
   // שבת כבר סגורה תמיד, וטווח שחופף לטווח קיים נדחה על ידי השרת
   // (INVALID_CLOSED_DAY) — לא ממזגים אוטומטית.
   async function addClosedDay(event) {
     event.preventDefault()
-    const from = closedDayFrom
-    const to = closedDayTo || closedDayFrom
+    const from = closedPickStart
+    const to = closedPickEnd || closedPickStart
     if (!from || closedDaySaving) return
     setClosedDaySaving(true)
     try {
@@ -462,8 +517,7 @@ export default function ManagerHome({ session, onLogout }) {
         reason: closedDayReason,
       })
       setClosedDays((list) => [...list, result.closedDay].sort((a, b) => String(a.from || a.date).localeCompare(String(b.from || b.date))))
-      setClosedDayFrom('')
-      setClosedDayTo('')
+      clearClosedPick()
       setClosedDayReason('')
       showToast(from === to ? 'יום סגור נוסף ✓' : 'טווח ימים סגורים נוסף ✓')
     } catch {
@@ -1016,35 +1070,76 @@ ${clone.outerHTML}
           <section className="closed-days-card" aria-label="ימים סגורים">
             <h3>ימים סגורים</h3>
             <p className="closed-days-hint">
-              חגים וימי חופשה של הגן — אפשר להגדיר יום בודד או טווח תאריכים.
+              חגים וימי חופשה של הגן — בחרי טווח בלוח: לחיצה ראשונה קובעת
+              את תחילת הטווח, לחיצה שנייה את סופו.
               ביום סגור אי אפשר להזין עבודה או לשבץ משמרת — בדיוק כמו בשבת.
               רשומות שכבר נשמרו בתאריך הזה לא נמחקות.
             </p>
             <form className="closed-days-form" onSubmit={addClosedDay}>
-              <div className="closed-days-range">
-                <span className="closed-days-range-title">מתאריך — עד תאריך</span>
-                <div className="closed-days-range-inputs">
-                  <input
-                    type="date"
-                    aria-label="מתאריך"
-                    value={closedDayFrom}
-                    onChange={(event) => {
-                      const next = event.target.value
-                      setClosedDayFrom(next)
-                      if (!closedDayTo || closedDayTo < next) setClosedDayTo(next)
-                    }}
-                    required
-                  />
-                  <span className="closed-days-range-sep" aria-hidden="true">–</span>
-                  <input
-                    type="date"
-                    aria-label="עד תאריך"
-                    min={closedDayFrom || undefined}
-                    value={closedDayTo}
-                    onChange={(event) => setClosedDayTo(event.target.value)}
-                    required
-                  />
+              <div className="mini-cal" aria-label="בחירת טווח ימים סגורים">
+                <div className="mini-cal-header">
+                  <button
+                    type="button"
+                    className="mini-cal-arrow"
+                    onClick={() => setClosedCalMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))}
+                    aria-label="חודש קודם"
+                  >
+                    ‹
+                  </button>
+                  <h4>{new Intl.DateTimeFormat('he-IL', { month: 'long', year: 'numeric' }).format(closedCalMonth)}</h4>
+                  <button
+                    type="button"
+                    className="mini-cal-arrow"
+                    onClick={() => setClosedCalMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))}
+                    aria-label="חודש הבא"
+                  >
+                    ›
+                  </button>
                 </div>
+                <div className="mini-cal-weekdays">
+                  {['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'].map((day) => (
+                    <div key={day}>{day}</div>
+                  ))}
+                </div>
+                <div className="mini-cal-grid">
+                  {buildMiniCalendar(closedCalMonth.getFullYear(), closedCalMonth.getMonth()).map((cell) => {
+                    const saturday = new Date(`${cell.key}T12:00:00`).getDay() === 6
+                    const alreadyClosed = isDateClosed(closedDays, cell.key)
+                    const inRange = Boolean(closedPickStart)
+                      && (!closedPickEnd
+                        ? cell.key === closedPickStart
+                        : cell.key >= closedPickStart && cell.key <= closedPickEnd)
+                    const isEdge = (closedPickStart && cell.key === closedPickStart)
+                      || (closedPickEnd && cell.key === closedPickEnd)
+                    const isToday = cell.key === dateKey(new Date())
+                    return (
+                      <button
+                        key={cell.key}
+                        type="button"
+                        disabled={cell.outside}
+                        onClick={() => pickClosedDay(cell.key)}
+                        className={`mini-cal-day ${cell.outside ? 'outside' : ''} ${saturday ? 'saturday' : ''} ${alreadyClosed ? 'already-closed' : ''} ${inRange ? 'in-range' : ''} ${isEdge ? 'range-edge' : ''} ${isToday ? 'today' : ''}`}
+                        aria-label={formatDateLong(cell.key)}
+                      >
+                        {cell.day}
+                      </button>
+                    )
+                  })}
+                </div>
+                <p className="mini-cal-selection">
+                  <span>
+                    {!closedPickStart
+                      ? 'בחרי יום התחלה בלוח — לחיצה שנייה תקבע את סוף הטווח'
+                      : !closedPickEnd
+                        ? `נבחרה התחלה: ${formatDateLong(closedPickStart)} — לחצי על יום הסיום, או על אותו יום לטווח של יום אחד`
+                        : `נבחר: ${formatClosedRange(closedPickStart, closedPickEnd)}`}
+                  </span>
+                  {closedPickStart && (
+                    <button type="button" className="mini-cal-clear" onClick={clearClosedPick}>
+                      ניקוי
+                    </button>
+                  )}
+                </p>
               </div>
               <label>
                 סיבה (אופציונלי)
@@ -1055,7 +1150,7 @@ ${clone.outerHTML}
                   onChange={(event) => setClosedDayReason(event.target.value)}
                 />
               </label>
-              <button type="submit" disabled={closedDaySaving || !closedDayFrom}>
+              <button type="submit" disabled={closedDaySaving || !closedPickStart}>
                 {closedDaySaving ? 'מוסיף…' : 'הוספת ימים סגורים'}
               </button>
             </form>
