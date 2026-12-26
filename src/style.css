@@ -1264,15 +1264,20 @@ button:disabled {
 }
 
 .calendar-day-closed {
-  display: block;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   max-width: 100%;
   margin-top: 5px;
   padding: 0 2px;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: center;
   font-size: 10px;
-  line-height: 1;
+  line-height: 1.15;
   font-weight: 800;
   color: #a8a49e;
 }
