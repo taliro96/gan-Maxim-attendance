@@ -13,6 +13,9 @@ import Profile from './components/Profile'
 import ThankYou from './components/ThankYou'
 import MyShifts from './components/MyShifts'
 import ManagerHome from './components/ManagerHome'
+import NotificationsSettings from './components/NotificationsSettings'
+import About from './components/About'
+import ChangePin from './components/ChangePin'
 
 const STATUS_CACHE_KEY = 'gan_today_status'
 
@@ -48,6 +51,7 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
+  const [shiftsReturn, setShiftsReturn] = useState('home')
   const statusRequestRef = useRef(0)
 
   useEffect(() => {
@@ -133,6 +137,7 @@ export default function App() {
         name: result.name,
         language: result.language,
         role: result.role || 'staff',
+        phone: result.phone || '',
       }
 
       saveSession(next)
@@ -274,6 +279,12 @@ export default function App() {
     setScreen('profile')
   }
 
+  // "המשמרות שלי" נפתחת מהבית או מהפרופיל — החזרה חוזרת למסך המקור.
+  function openShifts(from) {
+    setShiftsReturn(from === 'profile' ? 'profile' : 'home')
+    setScreen('shifts')
+  }
+
   if (screen === 'welcome' || !session) {
     return (
       <Welcome
@@ -298,7 +309,7 @@ export default function App() {
         onStart={startWork}
         onEnd={endWork}
         onMenu={openMenu}
-        onShifts={() => setScreen('shifts')}
+        onShifts={() => openShifts('home')}
       />
     )
   }
@@ -307,7 +318,37 @@ export default function App() {
     return (
       <MyShifts
         session={session}
-        onBack={() => setScreen('home')}
+        onBack={() => setScreen(shiftsReturn)}
+        onMenu={openMenu}
+      />
+    )
+  }
+
+  if (screen === 'notifications') {
+    return (
+      <NotificationsSettings
+        session={session}
+        onBack={() => setScreen('profile')}
+        onMenu={openMenu}
+      />
+    )
+  }
+
+  if (screen === 'about') {
+    return (
+      <About
+        session={session}
+        onBack={() => setScreen('profile')}
+        onMenu={openMenu}
+      />
+    )
+  }
+
+  if (screen === 'changePin') {
+    return (
+      <ChangePin
+        session={session}
+        onBack={() => setScreen('profile')}
         onMenu={openMenu}
       />
     )
@@ -381,7 +422,10 @@ export default function App() {
         onBack={() => setScreen('home')}
         onMenu={openMenu}
         onLogout={logout}
-        onShifts={() => setScreen('shifts')}
+        onShifts={() => openShifts('profile')}
+        onNotifications={() => setScreen('notifications')}
+        onAbout={() => setScreen('about')}
+        onChangePin={() => setScreen('changePin')}
       />
     )
   }
@@ -394,3 +438,4 @@ export default function App() {
     />
   )
 }
+

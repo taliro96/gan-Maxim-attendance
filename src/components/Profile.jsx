@@ -1,7 +1,16 @@
 import BrandHeader from './BrandHeader'
-import { Person } from './Icons'
+import { PersonIcon, ShiftsIcon, BellIcon, KeyIcon, InfoIcon } from './Icons'
 
-export default function Profile({ session, onBack, onMenu, onLogout, onShifts }) {
+export default function Profile({
+  session,
+  onBack,
+  onMenu,
+  onLogout,
+  onShifts,
+  onNotifications,
+  onAbout,
+  onChangePin,
+}) {
   return (
     <main className="screen app-screen">
       <BrandHeader onBack={onBack} onMenu={onMenu} />
@@ -10,18 +19,28 @@ export default function Profile({ session, onBack, onMenu, onLogout, onShifts })
         <h1 className="page-title">הפרופיל שלי</h1>
 
         <div className="profile-card">
-          <div className="profile-avatar"><Person /></div>
+          <div className="profile-avatar"><PersonIcon /></div>
           <div>
             <strong>{session.name}</strong>
-            <span>050-1234567</span>
+            {session.phone ? <span>{session.phone}</span> : null}
           </div>
         </div>
 
         <div className="settings-list">
-          {onShifts && <button onClick={onShifts}><span>▣</span> המשמרות שלי <b>›</b></button>}
-          <button><span>♧</span> התראות <b>›</b></button>
-          <button><span>♧</span> שינוי קוד אימות <b>›</b></button>
-          <button><span>ⓘ</span> אודות המערכת <b>›</b></button>
+          {onShifts && (
+            <button type="button" onClick={onShifts}>
+              <ShiftsIcon /> המשמרות שלי <b>›</b>
+            </button>
+          )}
+          <button type="button" onClick={onNotifications}>
+            <BellIcon /> התראות <b>›</b>
+          </button>
+          <button type="button" onClick={onChangePin}>
+            <KeyIcon /> שינוי קוד אימות <b>›</b>
+          </button>
+          <button type="button" onClick={onAbout}>
+            <InfoIcon /> אודות המערכת <b>›</b>
+          </button>
         </div>
 
         <button className="logout-button" onClick={onLogout}>⇥ התנתקות</button>

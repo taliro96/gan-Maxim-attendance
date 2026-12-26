@@ -150,6 +150,8 @@ function seedDb() {
     role: 'עובדת',
     language: 'he',
     active: true,
+    idNumber: '',
+    phone: '',
     payType: PAY_INFO[id].payType,
     hourlyRate: PAY_INFO[id].hourlyRate || null,
     monthlySalary: PAY_INFO[id].monthlySalary || null,
@@ -244,6 +246,9 @@ function loadDb() {
         // שדרוג נתוני דמו ישנים: משמרות, פרטי שכר, ואף רשומת עבודה בשבת.
         if (!Array.isArray(parsed.shifts)) parsed.shifts = seedShifts()
         for (const employee of parsed.employees) {
+          if (employee.idNumber == null) employee.idNumber = ''
+          if (employee.phone == null) employee.phone = ''
+          if (employee.active == null) employee.active = true
           const pay = PAY_INFO[employee.id]
           if (pay) {
             employee.payType = employee.payType || pay.payType
@@ -379,6 +384,7 @@ function login(db, params) {
     name: employee.name,
     role: 'staff',
     language: employee.language || 'he',
+    phone: employee.phone || '',
     status: getTodayStatus(db, employee.id),
   }
 }
@@ -685,56 +691,219 @@ function getTodayOverview(db, params) {
   return { date: today, isSaturday: isSaturdayKey(today), overview }
 }
 
+// חישוב חודשי לעובדת אחת: ימים, שעות, היעדרויות ושכר ברוטו.
+function computeMonth(db, employee, month) {
+  const records = db.attendance.filter(
+    (item) =>
+      item.employeeId === employee.id &&
+      String(item.date).slice(0, 7) === month,
+  )
+  const daysWorked = new Set(records.map((item) => item.date)).size
+  let minutes = 0
+  for (const record of records) {
+    const start = parseTime(record.start)
+    const end = parseTime(record.end)
+    const direct = start != null && end != null ? end - start : parseTime(record.total)
+    if (Number.isFinite(direct) && direct >= 0) minutes += direct
+  }
+  const totalHours = Math.round((minutes / 60) * 100) / 100
+  let vacationDays = 0
+  let sickDays = 0
+  for (const absence of db.absences.filter((item) => item.employeeId === employee.id)) {
+    for (const key of daysInclusiveKeys(absence.from, absence.to)) {
+      if (key.slice(0, 7) === month) {
+        if (absence.type === 'חופשה') vacationDays += 1
+        else if (absence.type === 'מחלה') sickDays += 1
+      }
+    }
+  }
+  const pay =
+    employee.payType === 'monthly'
+      ? employee.monthlySalary || 0
+      : Math.round(totalHours * (employee.hourlyRate || 0) * 100) / 100
+  return {
+    employeeId: employee.id,
+    name: employee.name,
+    payType: employee.payType,
+    hourlyRate: employee.hourlyRate || null,
+    monthlySalary: employee.monthlySalary || null,
+    daysWorked,
+    totalMinutes: minutes,
+    totalHours,
+    vacationDays,
+    sickDays,
+    pay,
+  }
+}
+
 function getPayroll(db, params) {
   requireManager(db, params)
   const month = String(params.month || todayKey().slice(0, 7))
   const employees = db.employees
     .filter((item) => item.active)
-    .map((employee) => {
-      const records = db.attendance.filter(
-        (item) =>
-          item.employeeId === employee.id &&
-          String(item.date).slice(0, 7) === month,
-      )
-      const daysWorked = new Set(records.map((item) => item.date)).size
-      let minutes = 0
-      for (const record of records) {
-        const start = parseTime(record.start)
-        const end = parseTime(record.end)
-        const direct = start != null && end != null ? end - start : parseTime(record.total)
-        if (Number.isFinite(direct) && direct >= 0) minutes += direct
-      }
-      const totalHours = Math.round((minutes / 60) * 100) / 100
-      let vacationDays = 0
-      let sickDays = 0
-      for (const absence of db.absences.filter((item) => item.employeeId === employee.id)) {
-        for (const key of daysInclusiveKeys(absence.from, absence.to)) {
-          if (key.slice(0, 7) === month) {
-            if (absence.type === 'חופשה') vacationDays += 1
-            else if (absence.type === 'מחלה') sickDays += 1
-          }
-        }
-      }
-      const pay =
-        employee.payType === 'monthly'
-          ? employee.monthlySalary || 0
-          : Math.round(totalHours * (employee.hourlyRate || 0) * 100) / 100
-      return {
-        employeeId: employee.id,
-        name: employee.name,
-        payType: employee.payType,
-        hourlyRate: employee.hourlyRate || null,
-        monthlySalary: employee.monthlySalary || null,
-        daysWorked,
-        totalMinutes: minutes,
-        totalHours,
-        vacationDays,
-        sickDays,
-        pay,
-      }
-    })
+    .map((employee) => computeMonth(db, employee, month))
   const totalPay = Math.round(employees.reduce((sum, item) => sum + item.pay, 0) * 100) / 100
   return { month, employees, totalPay }
+}
+
+// סיכום חודשי לכל עובדת: סה״כ שעות, היעדרויות, והנוכחות שהיא הזינה.
+function getEmployeeSummary(db, params) {
+  requireManager(db, params)
+  const month = String(params.month || todayKey().slice(0, 7))
+  const employees = db.employees
+    .filter((item) => item.active)
+    .map((employee) => {
+      const summary = computeMonth(db, employee, month)
+      const attendance = db.attendance
+        .filter(
+          (item) =>
+            item.employeeId === employee.id &&
+            String(item.date).slice(0, 7) === month,
+        )
+        .map((item) => ({
+          id: item.id,
+          date: item.date,
+          start: item.start,
+          end: item.end,
+          total: item.total,
+          reportType: item.reportType,
+          note: item.note || '',
+        }))
+        .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+      const absences = db.absences
+        .filter((item) => item.employeeId === employee.id)
+        .filter((item) =>
+          daysInclusiveKeys(item.from, item.to).some(
+            (key) => key.slice(0, 7) === month,
+          ),
+        )
+        .map((item) => ({
+          id: item.id,
+          type: item.type,
+          from: item.from,
+          to: item.to,
+          note: item.note || '',
+        }))
+        .sort((a, b) => String(a.from).localeCompare(String(b.from)))
+      return { ...summary, attendance, absences }
+    })
+  return { month, employees }
+}
+
+function publicEmployee(employee) {
+  return {
+    id: employee.id,
+    name: employee.name,
+    pin: employee.pin,
+    idNumber: employee.idNumber || '',
+    phone: employee.phone || '',
+    payType: employee.payType,
+    hourlyRate: employee.hourlyRate || null,
+    monthlySalary: employee.monthlySalary || null,
+    active: employee.active !== false,
+  }
+}
+
+function getEmployees(db, params) {
+  requireManager(db, params)
+  return { employees: db.employees.map(publicEmployee) }
+}
+
+function validateEmployeeInput(db, params, existingId = null) {
+  const name = String(params.name || '').trim()
+  const pin = String(params.pin || '').trim()
+  const payType = String(params.payType || '')
+  if (!name) throw new Error('INVALID_EMPLOYEE_DATA')
+  if (!/^\d{4}$/.test(pin)) throw new Error('INVALID_EMPLOYEE_DATA')
+  if (pin === MANAGER.pin) throw new Error('PIN_IN_USE')
+  if (
+    db.employees.some(
+      (item) => item.pin === pin && item.id !== existingId,
+    )
+  ) {
+    throw new Error('PIN_IN_USE')
+  }
+  if (payType === 'hourly') {
+    const rate = Number(params.hourlyRate)
+    if (!Number.isFinite(rate) || rate <= 0) throw new Error('INVALID_EMPLOYEE_DATA')
+  } else if (payType === 'monthly') {
+    const salary = Number(params.monthlySalary)
+    if (!Number.isFinite(salary) || salary <= 0) throw new Error('INVALID_EMPLOYEE_DATA')
+  } else {
+    throw new Error('INVALID_EMPLOYEE_DATA')
+  }
+  return { name, pin, payType }
+}
+
+function addEmployee(db, params) {
+  requireManager(db, params)
+  const { name, pin, payType } = validateEmployeeInput(db, params)
+  const numericIds = db.employees
+    .map((item) => Number(item.id))
+    .filter((value) => Number.isFinite(value))
+  const id = String((numericIds.length ? Math.max(...numericIds) : 0) + 1)
+  const employee = {
+    id,
+    name,
+    pin,
+    role: 'עובדת',
+    language: 'he',
+    active: true,
+    idNumber: String(params.idNumber || '').trim(),
+    phone: String(params.phone || '').trim(),
+    payType,
+    hourlyRate: payType === 'hourly' ? Number(params.hourlyRate) : null,
+    monthlySalary: payType === 'monthly' ? Number(params.monthlySalary) : null,
+  }
+  db.employees.push(employee)
+  saveDb(db)
+  return { employee: publicEmployee(employee) }
+}
+
+function updateEmployee(db, params) {
+  requireManager(db, params)
+  const employee = db.employees.find((item) => item.id === String(params.employeeId || ''))
+  if (!employee) throw new Error('EMPLOYEE_NOT_FOUND')
+  const { name, pin, payType } = validateEmployeeInput(db, params, employee.id)
+  employee.name = name
+  employee.pin = pin
+  employee.payType = payType
+  employee.hourlyRate = payType === 'hourly' ? Number(params.hourlyRate) : null
+  employee.monthlySalary = payType === 'monthly' ? Number(params.monthlySalary) : null
+  if (params.idNumber !== undefined) employee.idNumber = String(params.idNumber || '').trim()
+  if (params.phone !== undefined) employee.phone = String(params.phone || '').trim()
+  if (params.active !== undefined) employee.active = Boolean(params.active)
+  saveDb(db)
+  return { employee: publicEmployee(employee) }
+}
+
+function deleteEmployee(db, params) {
+  requireManager(db, params)
+  const employee = db.employees.find((item) => item.id === String(params.employeeId || ''))
+  if (!employee) throw new Error('EMPLOYEE_NOT_FOUND')
+  // מחיקה רכה — ההיסטוריה והמשכורות נשמרות, העובדת לא פעילה יותר.
+  employee.active = false
+  saveDb(db)
+  return { deleted: true }
+}
+
+// החלפת קוד כניסה של העובדת המחוברת.
+function changePin(db, params) {
+  const session = findSession(db, params.session)
+  if (session.role === 'manager') throw new Error('FORBIDDEN')
+  const employee = db.employees.find((item) => item.id === session.employeeId)
+  if (!employee) throw new Error('EMPLOYEE_NOT_FOUND')
+  const currentPin = String(params.currentPin || '').trim()
+  const newPin = String(params.newPin || '').trim()
+  if (currentPin !== employee.pin) throw new Error('INVALID_CURRENT_PIN')
+  if (!/^\d{4}$/.test(newPin)) throw new Error('INVALID_PIN_FORMAT')
+  if (newPin === MANAGER.pin) throw new Error('PIN_IN_USE')
+  if (db.employees.some((item) => item.pin === newPin && item.id !== employee.id)) {
+    throw new Error('PIN_IN_USE')
+  }
+  employee.pin = newPin
+  saveDb(db)
+  return { changed: true }
 }
 
 // מוקאפ של ה-API: אותן פעולות, אותן תשובות ואותם קודי שגיאה
@@ -781,7 +950,20 @@ export async function mockApi(action, params = {}) {
       return { ok: true, ...getTodayOverview(db, params) }
     case 'getPayroll':
       return { ok: true, ...getPayroll(db, params) }
+    case 'getEmployeeSummary':
+      return { ok: true, ...getEmployeeSummary(db, params) }
+    case 'getEmployees':
+      return { ok: true, ...getEmployees(db, params) }
+    case 'addEmployee':
+      return { ok: true, ...addEmployee(db, params) }
+    case 'updateEmployee':
+      return { ok: true, ...updateEmployee(db, params) }
+    case 'deleteEmployee':
+      return { ok: true, ...deleteEmployee(db, params) }
+    case 'changePin':
+      return { ok: true, ...changePin(db, params) }
     default:
       throw new Error('UNKNOWN_ACTION')
   }
 }
+

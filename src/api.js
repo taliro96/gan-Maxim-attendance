@@ -27,6 +27,11 @@ const KNOWN_ERRORS = [
   'FORBIDDEN',
   'INVALID_SHIFT_DATA',
   'SHIFT_NOT_FOUND',
+  'INVALID_EMPLOYEE_DATA',
+  'PIN_IN_USE',
+  'EMPLOYEE_NOT_FOUND',
+  'INVALID_CURRENT_PIN',
+  'INVALID_PIN_FORMAT',
 ]
 
 export async function api(action, params = {}) {
@@ -87,3 +92,4 @@ export async function api(action, params = {}) {
     clearTimeout(timer)
   }
 }
+

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import BrandHeader from './BrandHeader'
-import { ClockIcon, CalendarXIcon } from './Icons'
+import { ClockIcon, CalendarXIcon, ShiftsIcon } from './Icons'
 
 const WEEKDAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳']
 
@@ -356,11 +356,11 @@ export default function Home({
         </section>
 
         {todayIsSaturday && (
-          <div className="saturday-note">היום שבת — הגן סגור, לא ניתן להזין עבודה</div>
+          <div className="saturday-note">היום שבת — הגן סגור, לא ניתן להתחיל עבודה</div>
         )}
 
         <div className="home-action-cards">
-          <button type="button" className="home-action-card manual" onClick={openNewManualToday} disabled={todayIsSaturday}>
+          <button type="button" className="home-action-card manual" onClick={openNewManualToday}>
             <ClockIcon />
             <strong>הזנת שעות</strong>
             <span className="home-action-plus" aria-hidden="true">+</span>
@@ -373,7 +373,7 @@ export default function Home({
         </div>
 
         <button type="button" className="home-shifts-button" onClick={onShifts}>
-          <span aria-hidden="true">▣</span> המשמרות שלי
+          <ShiftsIcon /> המשמרות שלי
         </button>
 
         {successMessage && (
@@ -503,7 +503,7 @@ export default function Home({
                       </>
                     ) : (
                       <>
-                        <div className="detail-title"><span>◷</span><strong>שעות עבודה</strong></div>
+                        <div className="detail-title"><ClockIcon className="detail-clock" /><strong>שעות עבודה</strong></div>
                         <div className="detail-row"><span>שעת התחלה</span><strong>{item.start || '—'}</strong></div>
                         <div className="detail-row"><span>שעת סיום</span><strong>{item.end || '—'}</strong></div>
                         <div className="detail-row"><span>סה״כ</span><strong>{item.total || '—'}</strong></div>
@@ -560,3 +560,4 @@ export default function Home({
     </main>
   )
 }
+
