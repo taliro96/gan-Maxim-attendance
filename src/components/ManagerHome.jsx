@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as XLSX from 'xlsx'
 import { api } from '../api'
+import { ArrowBack } from './Icons'
 
 const KIND_LABELS = { full: 'מלאה', morning: 'בוקר', afternoon: 'צהריים' }
 const KIND_ORDER = [null, 'full', 'morning', 'afternoon']
@@ -111,6 +112,7 @@ export default function ManagerHome({ session, onLogout }) {
   const [payslip, setPayslip] = useState(null)
   const [payslipLoading, setPayslipLoading] = useState(false)
   const [employerSettings, setEmployerSettings] = useState(null)
+  const [employerOpen, setEmployerOpen] = useState(false)
   const [employerSaving, setEmployerSaving] = useState(false)
   const toastTimer = useRef(null)
 
@@ -554,6 +556,7 @@ export default function ManagerHome({ session, onLogout }) {
 
   return (
     <main className="screen app-screen manager-screen">
+      <div className="manager-sticky-top">
       <header className="manager-header">
         <img className="header-logo" src="./logo.png" alt="גן מקסים" />
         <div className="manager-header-text">
@@ -581,6 +584,7 @@ export default function ManagerHome({ session, onLogout }) {
           </button>
         ))}
       </nav>
+      </div>
 
       {loading && <div className="history-state">טוען…</div>}
 
@@ -742,17 +746,20 @@ export default function ManagerHome({ session, onLogout }) {
 
           {employeeForm ? (
             <form className="employee-form" onSubmit={saveEmployeeForm}>
-              <div className="employee-form-head">
+              <div className="employee-form-header">
                 <button
                   type="button"
-                  className="employee-back-button"
+                  className="employee-form-back"
                   onClick={() => setEmployeeForm(null)}
                   aria-label="חזרה לרשימת העובדות"
                 >
-                  ✕ חזרה לרשימה
+                  <ArrowBack />
                 </button>
+                <h3>{employeeForm.id ? `עריכת עובדת — ${employeeForm.name}` : 'עובדת חדשה'}</h3>
+                <span className="employee-form-header-spacer" aria-hidden="true" />
               </div>
-              <h3>{employeeForm.id ? `עריכת עובדת — ${employeeForm.name}` : 'עובדת חדשה'}</h3>
+              <section className="employee-form-section">
+                <h4>פרטים אישיים</h4>
               <label>
                 שם מלא
                 <input
@@ -781,6 +788,9 @@ export default function ManagerHome({ session, onLogout }) {
                   placeholder="05x-xxxxxxx"
                 />
               </label>
+              </section>
+              <section className="employee-form-section">
+                <h4>עבודה ושכר</h4>
               <label>
                 תאריך תחילת עבודה (לתלוש — ותק)
                 <input
@@ -821,6 +831,54 @@ export default function ManagerHome({ session, onLogout }) {
                   />
                 </label>
               )}
+              <div className="employee-paytype">
+                <span>סוג שכר</span>
+                <div className="employee-paytype-buttons">
+                  <button
+                    type="button"
+                    className={employeeForm.payType === 'hourly' ? 'active' : ''}
+                    onClick={() => setEmployeeForm({ ...employeeForm, payType: 'hourly' })}
+                  >
+                    שעתי
+                  </button>
+                  <button
+                    type="button"
+                    className={employeeForm.payType === 'monthly' ? 'active' : ''}
+                    onClick={() => setEmployeeForm({ ...employeeForm, payType: 'monthly' })}
+                  >
+                    חודשי קבוע
+                  </button>
+                </div>
+              </div>
+              {employeeForm.payType === 'hourly' ? (
+                <label>
+                  תעריף שעתי (₪)
+                  <input
+                    type="number"
+                    min="1"
+                    step="0.5"
+                    value={employeeForm.hourlyRate}
+                    onChange={(event) => setEmployeeForm({ ...employeeForm, hourlyRate: event.target.value })}
+                    required
+                  />
+                </label>
+              ) : (
+                <label>
+                  שכר חודשי קבוע (₪)
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={employeeForm.monthlySalary}
+                    onChange={(event) => setEmployeeForm({ ...employeeForm, monthlySalary: event.target.value })}
+                    required
+                  />
+                </label>
+              )}
+              </section>
+              <section className="employee-form-section">
+                <h4>תלוש</h4>
+              <div className="employee-form-row">
               <label>
                 נקודות זיכוי (מס הכנסה)
                 <input
@@ -832,6 +890,18 @@ export default function ManagerHome({ session, onLogout }) {
                   onChange={(event) => setEmployeeForm({ ...employeeForm, creditPoints: event.target.value })}
                 />
               </label>
+              <label>
+                אחוז פיצויים של המעסיק (%)
+                <input
+                  type="number"
+                  min="0"
+                  max="8.33"
+                  step="0.5"
+                  value={employeeForm.severancePct}
+                  onChange={(event) => setEmployeeForm({ ...employeeForm, severancePct: event.target.value })}
+                />
+              </label>
+              </div>
               <label>
                 שם קופת הפנסיה (אופציונלי — מופיע בתלוש)
                 <input
@@ -886,17 +956,7 @@ export default function ManagerHome({ session, onLogout }) {
                   </label>
                 </>
               )}
-              <label>
-                אחוז פיצויים של המעסיק (%)
-                <input
-                  type="number"
-                  min="0"
-                  max="8.33"
-                  step="0.5"
-                  value={employeeForm.severancePct}
-                  onChange={(event) => setEmployeeForm({ ...employeeForm, severancePct: event.target.value })}
-                />
-              </label>
+
               <div className="employee-form-row">
                 <label>
                   יתרת חופשה (ימים)
@@ -921,50 +981,9 @@ export default function ManagerHome({ session, onLogout }) {
                   />
                 </label>
               </div>
-              <div className="employee-paytype">
-                <span>סוג שכר</span>
-                <div className="employee-paytype-buttons">
-                  <button
-                    type="button"
-                    className={employeeForm.payType === 'hourly' ? 'active' : ''}
-                    onClick={() => setEmployeeForm({ ...employeeForm, payType: 'hourly' })}
-                  >
-                    שעתי
-                  </button>
-                  <button
-                    type="button"
-                    className={employeeForm.payType === 'monthly' ? 'active' : ''}
-                    onClick={() => setEmployeeForm({ ...employeeForm, payType: 'monthly' })}
-                  >
-                    חודשי קבוע
-                  </button>
-                </div>
-              </div>
-              {employeeForm.payType === 'hourly' ? (
-                <label>
-                  תעריף שעתי (₪)
-                  <input
-                    type="number"
-                    min="1"
-                    step="0.5"
-                    value={employeeForm.hourlyRate}
-                    onChange={(event) => setEmployeeForm({ ...employeeForm, hourlyRate: event.target.value })}
-                    required
-                  />
-                </label>
-              ) : (
-                <label>
-                  שכר חודשי קבוע (₪)
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={employeeForm.monthlySalary}
-                    onChange={(event) => setEmployeeForm({ ...employeeForm, monthlySalary: event.target.value })}
-                    required
-                  />
-                </label>
-              )}
+              </section>
+              <section className="employee-form-section">
+                <h4>כניסה לאפליקציה</h4>
               <label>
                 קוד כניסה (4 ספרות)
                 <input
@@ -976,6 +995,7 @@ export default function ManagerHome({ session, onLogout }) {
                   required
                 />
               </label>
+              </section>
 
               {employeeFormError && <div className="employee-form-error">{employeeFormError}</div>}
 
@@ -1006,6 +1026,17 @@ export default function ManagerHome({ session, onLogout }) {
           ) : (
             <>
               {employerSettings && (
+                <section className="employer-settings-box">
+                  <button
+                    type="button"
+                    className="employer-settings-toggle"
+                    onClick={() => setEmployerOpen((value) => !value)}
+                    aria-expanded={employerOpen}
+                  >
+                    <span>הגדרות מעסיק — מופיעות בתלוש</span>
+                    <span aria-hidden="true">{employerOpen ? '▴' : '▾'}</span>
+                  </button>
+                  {employerOpen && (
                 <form className="employer-settings" onSubmit={saveEmployerSettings}>
                   <h3>הגדרות מעסיק — מופיעות בתלוש</h3>
                   <label>
@@ -1048,6 +1079,8 @@ export default function ManagerHome({ session, onLogout }) {
                     {employerSaving ? 'שומר…' : 'שמירת הגדרות מעסיק'}
                   </button>
                 </form>
+                  )}
+                </section>
               )}
               <button type="button" className="employee-add-button" onClick={openNewEmployee}>
                 ＋ הוספת עובדת חדשה
@@ -1062,8 +1095,14 @@ export default function ManagerHome({ session, onLogout }) {
                           ? `שכר חודשי קבוע · ${ils.format(employee.monthlySalary || 0)}`
                           : `שעתי · ${ils.format(employee.hourlyRate || 0)} לשעה`}
                       </span>
-                      {employee.phone && <span>טלפון: {employee.phone}</span>}
-                      {employee.idNumber && <span>ת.ז.: {employee.idNumber}</span>}
+                      {(employee.phone || employee.idNumber) && (
+                        <span>
+                          {[
+                            employee.phone ? `טלפון: ${employee.phone}` : null,
+                            employee.idNumber ? `ת.ז.: ${employee.idNumber}` : null,
+                          ].filter(Boolean).join(' · ')}
+                        </span>
+                      )}
                       {!employee.active && <span className="employee-inactive-label">לא פעילה</span>}
                     </div>
                     <div className="employee-card-side">

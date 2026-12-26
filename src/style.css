@@ -52,7 +52,9 @@ button:disabled {
   width: min(100%, 520px);
   min-height: 100vh;
   margin: 0 auto;
-  overflow: hidden;
+  /* overflow: clip (ולא hidden) — חותך תוכן חורג בדיוק כמו hidden,
+     אבל לא יוצר מיכל גלילה, ולכן position: sticky בפנים עובד מול גלילת הדף. */
+  overflow: clip;
   background-color: var(--cream);
   background-image: url("./assets/app-background.png");
   background-position: bottom center;
@@ -1656,6 +1658,19 @@ input[type="month"] {
    ========================================================= */
 .manager-screen { padding-bottom: 40px; }
 
+/* כותרת + טאבים דביקים בראש מסך המנהל (בלי תפריט המבורגר):
+   נשארים גלויים בגלילה. הרקע אטום לגמרי (בלי blur ובלי שקיפות),
+   וה-padding העליון מכבד את אזור הסטטוס של האייפון (viewport-fit=cover),
+   כדי שהלוגו לא יגלוש מתחת לטשטוש שורת הסטטוס. */
+.manager-sticky-top {
+  position: sticky;
+  top: 0;
+  z-index: 900;
+  padding-top: env(safe-area-inset-top, 0px);
+  background: var(--cream);
+  border-bottom: 1px solid #efe9e0;
+}
+
 .manager-header {
   display: grid;
   grid-template-columns: 1fr auto auto;
@@ -2391,7 +2406,7 @@ input[type="month"] {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 12px 16px;
   border-radius: 18px;
   background: rgba(255, 255, 255, .94);
   box-shadow: 0 9px 28px rgba(61, 51, 42, .06);
@@ -2401,7 +2416,7 @@ input[type="month"] {
 
 .employee-card-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 
-.employee-card-main strong { color: #173456; font-size: 16px; }
+.employee-card-main strong { color: #173456; font-size: 17px; }
 
 .employee-card-main span { color: #77716b; font-size: 13px; }
 
@@ -2443,14 +2458,52 @@ input[type="month"] {
 .employee-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 18px 16px;
+  gap: 0;
+  padding: 0;
   border-radius: 20px;
   background: rgba(255, 255, 255, .94);
   box-shadow: 0 9px 28px rgba(61, 51, 42, .06);
 }
 
-.employee-form h3 { margin: 0 0 2px; color: #173456; text-align: center; font-size: 18px; }
+/* כותרת הטופס: חץ חזרה (ימין) + כותרת ממורכזת */
+.employee-form-header {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 10px;
+  border-bottom: 1px solid #f0ece8;
+}
+
+.employee-form-header h3 { margin: 0; color: #173456; text-align: center; font-size: 18px; }
+
+.employee-form-back {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 12px;
+  background: #f1f3f6;
+  color: #173456;
+}
+
+.employee-form-back .icon-arrow { font-size: 30px; }
+
+.employee-form-header-spacer { width: 44px; height: 44px; }
+
+/* מקטעי הטופס, מופרדים בקו דק */
+.employee-form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 16px 18px;
+  border-bottom: 1px solid #f0ece8;
+}
+
+.employee-form-section:last-of-type { border-bottom: 0; }
+
+.employee-form-section h4 { margin: 0 0 2px; color: #173456; font-size: 15px; font-weight: 900; }
 
 .employee-form label {
   display: flex;
@@ -2465,7 +2518,7 @@ input[type="month"] {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  min-height: 48px;
+  min-height: 46px;
   padding: 0 12px;
   border: 1px solid #dce3ea;
   border-radius: 14px;
@@ -2499,7 +2552,20 @@ input[type="month"] {
   font-weight: 700;
 }
 
-.employee-form-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* סרגל שמירה/ביטול דביק לתחתית המסך בזמן העריכה,
+   כדי שלא צריך לגלול עד סוף הטופס כדי לשמור. */
+.employee-form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 50;
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 10px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: #fff;
+  border-top: 1px solid #ece7e0;
+  box-shadow: 0 -8px 20px rgba(61, 51, 42, .06);
+}
 
 .employee-cancel-button,
 .employee-save-button {
@@ -2514,7 +2580,11 @@ input[type="month"] {
 .employee-save-button { background: #173456; color: #fff; }
 .employee-save-button:disabled { opacity: .6; }
 
+.employee-form .employee-form-error { margin: 0 16px 12px; }
+
 .employee-deactivate-button {
+  width: calc(100% - 32px);
+  margin: 0 16px 16px;
   min-height: 44px;
   border: 0;
   border-radius: 14px;
@@ -2885,22 +2955,7 @@ input[type="month"] {
 /* =========================================================
    תלוש שכר מלא + ייצוא לאקסל (משימה: תלוש לפי חוק הגנת השכר)
    ========================================================= */
-.employee-form-head {
-  display: flex;
-  justify-content: flex-start;
-}
-
-.employee-back-button {
-  min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid #dce3ea;
-  border-radius: 12px;
-  background: #f8f9fb;
-  color: #173456;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 800;
-}
+/* (הכפתור הישן "✕ חזרה לרשימה" הוחלף בכותרת טופס עם חץ חזרה) */
 
 .employee-form-row {
   display: grid;
@@ -2921,7 +2976,7 @@ input[type="month"] {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  min-height: 48px;
+  min-height: 46px;
   padding: 0 12px;
   border: 1px solid #dce3ea;
   border-radius: 14px;
@@ -2930,18 +2985,45 @@ input[type="month"] {
   color: #173456;
 }
 
+/* כרטיס "הגדרות מעסיק" מכווץ כברירת מחדל — שורת כותרת שנפתחת בלחיצה,
+   כדי שרשימת העובדות תהיה מה שרואים קודם בלשונית. */
+.employer-settings-box {
+  margin-bottom: 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, .94);
+  box-shadow: 0 9px 28px rgba(61, 51, 42, .06);
+  overflow: hidden;
+}
+
+.employer-settings-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  color: #173456;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  text-align: right;
+}
+
 .employer-settings {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-bottom: 16px;
-  padding: 18px 16px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, .94);
-  box-shadow: 0 9px 28px rgba(61, 51, 42, .06);
+  margin-bottom: 0;
+  padding: 2px 16px 18px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
-.employer-settings h3 { margin: 0 0 2px; color: #173456; text-align: center; font-size: 17px; }
+.employer-settings h3 { display: none; }
 
 .employer-settings label {
   display: flex;
