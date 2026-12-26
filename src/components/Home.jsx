@@ -160,6 +160,10 @@ export default function Home({
   // מאיפה נפתח טופס העריכה: 'home' = מהכפתורים בעמוד הבית,
   // 'day' = מתוך גיליון היום. קובע לאן חוזרים בביטול/שמירה.
   const [editorReturn, setEditorReturn] = useState('day')
+  // אישור שעות חודשי: מצב אישור לחודשים סגורים שיש בהם דיווחים.
+  const [confirmations, setConfirmations] = useState([])
+  const [confirmSaving, setConfirmSaving] = useState(false)
+  const [confirmError, setConfirmError] = useState('')
 
   async function loadHistory() {
     if (!session?.session) return
@@ -170,11 +174,48 @@ export default function Home({
       const next = Array.isArray(result.history) ? result.history : []
       setHistory(next)
       if (!next.length && history.length) setHistoryError(t('noRecordsFromServer'))
+      await loadConfirmations()
     } catch (requestError) {
       setHistoryError(requestError.message === 'SESSION_EXPIRED' ? t('sessionExpired') : t('cannotLoadCalendar'))
     } finally {
       setHistoryLoading(false)
     }
+  }
+
+  // מצב אישור לחודשים סגורים (יש בהם דיווחים). נטען עם ההיסטוריה,
+  // כדי שעריכת דיווח בחודש שאושר תעדכן מיד את הכרטיס ל"ממתין".
+  async function loadConfirmations() {
+    if (!session?.session) return
+    try {
+      const result = await api('getMyConfirmations', { session: session.session, employeeId: session.employeeId })
+      setConfirmations(Array.isArray(result.confirmations) ? result.confirmations : [])
+    } catch {
+      // מצב האישור לא נטען — לא חוסם את המסך, הכרטיס פשוט לא יופיע.
+      setConfirmations([])
+    }
+  }
+
+  async function confirmDisplayedMonth(monthKey) {
+    if (!monthKey || confirmSaving) return
+    setConfirmSaving(true)
+    setConfirmError('')
+    try {
+      await api('confirmMonth', { session: session.session, employeeId: session.employeeId, month: monthKey })
+      await loadConfirmations()
+    } catch (requestError) {
+      setConfirmError(requestError.message === 'INVALID_MONTH' ? t('monthNotClosed') : t('cannotConfirmHours'))
+    } finally {
+      setConfirmSaving(false)
+    }
+  }
+
+  function jumpToMonth(monthKey) {
+    const [yearValue, monthValue] = monthKey.split('-').map(Number)
+    if (!yearValue || !monthValue) return
+    setMonthDate(new Date(yearValue, monthValue - 1, 1))
+    setSelectedDay(null)
+    setEditor(null)
+    setEditorReturn('day')
   }
 
   useEffect(() => { loadHistory() }, [session?.session, session?.employeeId])
@@ -219,6 +260,12 @@ export default function Home({
   const working = Boolean(status?.start && !status?.end)
   const todayIsSaturday = now.getDay() === 6
   const selectedIsSaturday = selectedDay ? isSaturdayKey(selectedDay) : false
+  // החודש המוצג מול החודש הנוכחי: חודש "סגור" הוא כל חודש שקדם לנוכחי.
+  const displayedMonthKey = `${year}-${pad(monthIndex + 1)}`
+  const currentMonthKey = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`
+  const displayedConfirmation = confirmations.find((item) => item.month === displayedMonthKey)
+  // החודש הסגור האחרון שממתין לאישור (הרשימה ממוינת מהחדש לישן).
+  const latestPending = confirmations.find((item) => item.status === 'pending')
   const todayIsClosed = closedDaysMap.has(todayKey)
   const selectedIsClosed = selectedDay ? closedDaysMap.has(selectedDay) : false
 
@@ -419,6 +466,17 @@ export default function Home({
           </button>
         </div>
 
+        {latestPending && displayedMonthKey !== latestPending.month && (
+          <button
+            type="button"
+            className="confirm-banner"
+            onClick={() => jumpToMonth(latestPending.month)}
+          >
+            <span>✓ {t('confirmMonthBanner', { month: fmtMonthYear(new Date(Number(latestPending.month.slice(0, 4)), Number(latestPending.month.slice(5, 7)) - 1, 1), lang) })}</span>
+            <strong>{t('viewAndConfirm')} ›</strong>
+          </button>
+        )}
+
         <button type="button" className="home-shifts-button" onClick={onShifts}>
           <ShiftsIcon /> {t('myShifts')}
         </button>
@@ -450,6 +508,37 @@ export default function Home({
             </div>
           </div>
         </section>
+
+        {displayedMonthKey < currentMonthKey && displayedConfirmation && (
+          <section className="confirm-card" aria-label={t('confirmMonthTitle')}>
+            <h2>{t('confirmMonthTitle')} · {fmtMonthYear(monthDate, lang)}</h2>
+            <div className="confirm-stats">
+              <div><strong>{monthAttendance.days}</strong><small>{t('workDays')}</small></div>
+              <div><strong>{formatMinutes(monthAttendance.totalMinutes)}</strong><small>{t('workHours')}</small></div>
+              <div><strong>{vacationDays}</strong><small>{t('vacationDays')}</small></div>
+              <div><strong>{sickDays}</strong><small>{t('sickDays')}</small></div>
+            </div>
+            {displayedConfirmation.status === 'confirmed' ? (
+              <div className="confirm-done">
+                <strong>{t('hoursConfirmedTitle')}</strong>
+                <span>{t('confirmedOn', { date: fmtShortDate(String(displayedConfirmation.confirmedAt || '').slice(0, 10), lang) })}</span>
+              </div>
+            ) : (
+              <>
+                <p>{t('confirmMonthReview')}</p>
+                {confirmError && <div className="calendar-editor-error">{confirmError}</div>}
+                <button
+                  type="button"
+                  className="confirm-button"
+                  onClick={() => confirmDisplayedMonth(displayedMonthKey)}
+                  disabled={confirmSaving}
+                >
+                  {confirmSaving ? t('confirmingHours') : t('confirmHoursButton')}
+                </button>
+              </>
+            )}
+          </section>
+        )}
 
         <section className="calendar-shell" aria-label={t('monthlyCalendar')}>
           <div className="calendar-month-header">

@@ -3470,3 +3470,109 @@ input[type="month"] {
 .language-setting .langs {
   margin-bottom: 0;
 }
+
+/* =========================================================
+   אישור שעות חודשי (עובדת) + סטטוס אישור (מנהל)
+   ========================================================= */
+.confirm-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 13px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: #fff0e4;
+  color: #b25e09;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: start;
+  box-shadow: 0 6px 18px rgba(61, 51, 42, .06);
+}
+
+.confirm-banner strong { white-space: nowrap; }
+
+.confirm-card {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, .94);
+  box-shadow: 0 9px 28px rgba(61, 51, 42, .06);
+}
+
+.confirm-card h2 {
+  margin: 0 0 12px;
+  color: #173456;
+  font-size: 17px;
+}
+
+.confirm-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.confirm-stats > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 4px;
+  border-radius: 14px;
+  background: #f7f5f2;
+  color: #66625d;
+  font-size: 12px;
+}
+
+.confirm-stats strong { color: #26344c; font-size: 18px; direction: ltr; }
+
+.confirm-card p {
+  margin: 0 0 12px;
+  color: #4a5a6c;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.confirm-button {
+  width: 100%;
+  min-height: 50px;
+  border: 0;
+  border-radius: 16px;
+  background: #1e815c;
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.confirm-button:disabled { opacity: .6; }
+
+.confirm-done {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: #e2f6ea;
+  color: #1e815c;
+  font-size: 14px;
+}
+
+.confirm-done strong { font-size: 15px; }
+
+.summary-confirmation {
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.summary-confirmation.pending { background: #fff0e4; color: #b25e09; }
+
+.summary-confirmation.confirmed { background: #e2f6ea; color: #1e815c; }

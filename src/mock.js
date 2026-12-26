@@ -269,6 +269,24 @@ function seedDb() {
     },
   ]
 
+  // נתוני דמו לחודש סגור (נובמבר 2026) — כדי שאפשר יהיה לראות
+  // ולבדוק את אישור השעות החודשי: החודש כבר הסתיים, והכרטיס
+  // "אשרי את שעות נובמבר" מופיע אוטומטית לאנה (1111).
+  // 1.11.2026 הוא יום ראשון, לכן 1–5.11 הם ראשון–חמישי.
+  for (const day of ['01', '02', '03', '04', '05']) {
+    const date = `2026-11-${day}`
+    attendance.push({
+      id: uid(),
+      employeeId: '1',
+      date,
+      start: '07:45',
+      end: '16:30',
+      total: totalBetween('07:45', '16:30'),
+      reportType: 'נוכחות',
+      note: '',
+    })
+  }
+
   return {
     version: 1,
     employees,
@@ -279,6 +297,8 @@ function seedDb() {
     employer: defaultEmployer(),
     // ימים סגורים שהמנהל מגדיר — מתחיל ריק, המנהל ממלא.
     closedDays: [],
+    // אישורי שעות חודשיים: { employeeId, month: 'YYYY-MM', confirmedAt: ISO }.
+    confirmations: [],
   }
 }
 
@@ -301,6 +321,7 @@ function loadDb() {
         if (!Array.isArray(parsed.shifts)) parsed.shifts = seedShifts()
         if (!parsed.employer) parsed.employer = defaultEmployer()
         if (!Array.isArray(parsed.closedDays)) parsed.closedDays = []
+        if (!Array.isArray(parsed.confirmations)) parsed.confirmations = []
         for (const employee of parsed.employees) {
           if (employee.idNumber == null) employee.idNumber = ''
           if (employee.phone == null) employee.phone = ''
@@ -519,6 +540,8 @@ function saveManual(db, params) {
     reportType: 'ידני',
     note: String(params.note || ''),
   })
+  // דיווח חדש בחודש שאושר מבטל את האישור — צריך לאשר מחדש.
+  clearConfirmation(db, session.employeeId, String(params.date).slice(0, 7))
   saveDb(db)
 
   return { saved: true }
@@ -540,6 +563,7 @@ function saveAbsence(db, params) {
     note: String(params.note || ''),
     createdAt: Date.now(),
   })
+  clearConfirmationsForRange(db, session.employeeId, String(params.from), String(params.to))
   saveDb(db)
 
   return { saved: true }
@@ -589,11 +613,15 @@ function updateHistory(db, params) {
     if (isSaturdayKey(params.date)) throw new Error('NO_WORK_SATURDAY')
     if (isClosedDay(db, params.date)) throw new Error('NO_WORK_CLOSED_DAY')
 
+    const oldMonth = String(record.date).slice(0, 7)
     record.date = String(params.date)
     record.start = params.start
     record.end = params.end
     record.total = formatTotal(end - start)
     record.note = String(params.note || '')
+    // עריכת דיווח בחודש שאושר מבטלת את האישור (גם החודש הישן וגם החדש).
+    clearConfirmation(db, session.employeeId, oldMonth)
+    clearConfirmation(db, session.employeeId, String(params.date).slice(0, 7))
   } else {
     const record = db.absences.find(
       (item) => item.id === recordId && item.employeeId === session.employeeId,
@@ -604,10 +632,14 @@ function updateHistory(db, params) {
       throw new Error('INVALID_HISTORY_UPDATE')
     }
 
+    const oldFrom = record.from
+    const oldTo = record.to
     record.from = String(params.from)
     record.to = String(params.to)
     record.type = String(params.type)
     record.note = String(params.note || '')
+    clearConfirmationsForRange(db, session.employeeId, oldFrom, oldTo)
+    clearConfirmationsForRange(db, session.employeeId, String(params.from), String(params.to))
   }
 
   saveDb(db)
@@ -631,7 +663,14 @@ function deleteHistory(db, params) {
   )
   if (index === -1) throw new Error('HISTORY_RECORD_NOT_FOUND')
 
+  const removed = list[index]
   list.splice(index, 1)
+  // מחיקת דיווח בחודש שאושר מבטלת את האישור.
+  if (params.source === 'attendance') {
+    clearConfirmation(db, session.employeeId, String(removed.date).slice(0, 7))
+  } else {
+    clearConfirmationsForRange(db, session.employeeId, removed.from, removed.to)
+  }
   saveDb(db)
 
   return { deleted: true }
@@ -667,6 +706,110 @@ function getShifts(db, params) {
     .map((item) => ({ id: item.id, date: item.date, reason: item.reason || '' }))
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))
   return { shifts, closedDays }
+}
+
+// --- אישור שעות חודשי (אוטומטי בסוף החודש) ---
+// חודש "סגור" הוא כל חודש שקדם לחודש הנוכחי. העובדת רואה כרטיס
+// אישור לחודש סגור שיש בו דיווחים; אין אפשרות "דיווח על בעיה" —
+// אם משהו לא נכון היא מתקנת את הדיווחים (עריכה קיימת) ואז מאשרת.
+// כל שינוי בדיווח של חודש שאושר מבטל את האישור (חוזר ל"ממתין").
+
+function currentMonthKey() {
+  return todayKey().slice(0, 7)
+}
+
+function isClosedMonth(month) {
+  return /^\d{4}-\d{2}$/.test(String(month || '')) && String(month) < currentMonthKey()
+}
+
+function clearConfirmation(db, employeeId, month) {
+  if (!Array.isArray(db.confirmations)) return
+  const before = db.confirmations.length
+  db.confirmations = db.confirmations.filter(
+    (item) => !(item.employeeId === employeeId && item.month === month),
+  )
+  if (db.confirmations.length !== before) saveDb(db)
+}
+
+function clearConfirmationsForRange(db, employeeId, from, to) {
+  if (!from || !to) return
+  for (const key of daysInclusiveKeys(from, to)) {
+    clearConfirmation(db, employeeId, key.slice(0, 7))
+  }
+}
+
+// חודשים סגורים שיש בהם דיווחים, עם מצב האישור של העובדת המחוברת.
+function getMyConfirmations(db, params) {
+  const session = findSession(db, params.session)
+  if (session.role === 'manager') throw new Error('FORBIDDEN')
+  const employeeId = session.employeeId
+  const months = new Set()
+  for (const record of db.attendance) {
+    if (record.employeeId === employeeId) months.add(String(record.date).slice(0, 7))
+  }
+  for (const absence of db.absences) {
+    if (absence.employeeId !== employeeId) continue
+    for (const key of daysInclusiveKeys(absence.from, absence.to)) {
+      months.add(key.slice(0, 7))
+    }
+  }
+  const current = currentMonthKey()
+  const result = [...months]
+    .filter((month) => month < current)
+    .sort()
+    .reverse()
+    .slice(0, 12)
+    .map((month) => {
+      const found = (db.confirmations || []).find(
+        (item) => item.employeeId === employeeId && item.month === month,
+      )
+      return {
+        month,
+        status: found ? 'confirmed' : 'pending',
+        confirmedAt: found ? found.confirmedAt : null,
+      }
+    })
+  return { confirmations: result }
+}
+
+function confirmMonth(db, params) {
+  const session = findSession(db, params.session)
+  if (session.role === 'manager') throw new Error('FORBIDDEN')
+  const month = String(params.month || '')
+  if (!isClosedMonth(month)) throw new Error('INVALID_MONTH')
+  if (!Array.isArray(db.confirmations)) db.confirmations = []
+  const employeeId = session.employeeId
+  const existing = db.confirmations.find(
+    (item) => item.employeeId === employeeId && item.month === month,
+  )
+  const confirmedAt = new Date().toISOString()
+  if (existing) {
+    existing.confirmedAt = confirmedAt
+  } else {
+    db.confirmations.push({ employeeId, month, confirmedAt })
+  }
+  saveDb(db)
+  return { month, status: 'confirmed', confirmedAt }
+}
+
+// מצב האישור לכל העובדות הפעילות בחודש נתון (מנהל בלבד).
+function getConfirmations(db, params) {
+  requireManager(db, params)
+  const month = String(params.month || currentMonthKey())
+  const confirmations = db.employees
+    .filter((item) => item.active)
+    .map((employee) => {
+      const found = (db.confirmations || []).find(
+        (item) => item.employeeId === employee.id && item.month === month,
+      )
+      return {
+        employeeId: employee.id,
+        name: employee.name,
+        status: found ? 'confirmed' : 'pending',
+        confirmedAt: found ? found.confirmedAt : null,
+      }
+    })
+  return { month, confirmations }
 }
 
 function getRoster(db, params) {
@@ -1224,6 +1367,12 @@ export async function mockApi(action, params = {}) {
       return { ok: true, ...deleteShift(db, params) }
     case 'getTodayOverview':
       return { ok: true, ...getTodayOverview(db, params) }
+    case 'getMyConfirmations':
+      return { ok: true, ...getMyConfirmations(db, params) }
+    case 'confirmMonth':
+      return { ok: true, ...confirmMonth(db, params) }
+    case 'getConfirmations':
+      return { ok: true, ...getConfirmations(db, params) }
     case 'getPayroll':
       return { ok: true, ...getPayroll(db, params) }
     case 'getEmployeeSummary':
