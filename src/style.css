@@ -1802,6 +1802,11 @@ input[type="month"] {
   gap: 6px;
   margin: 0 16px 16px;
   padding: 4px;
+  /* Trailing padding on the scroll end (the left side in RTL) so the last
+     tabs ("עובדות", "משכורות") can actually be scrolled far enough to be
+     centered and shown in full — without it the row runs out of scroll
+     room and no centering math can reveal them completely. */
+  padding-inline-end: 28px;
   border-radius: 16px;
   background: #edf1f4;
   overflow-x: auto;
