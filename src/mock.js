@@ -56,7 +56,7 @@ const DEMO_EXTRAS = {
 
 function defaultEmployer() {
   return {
-    name: 'גן מקום',
+    name: 'גן מקסים',
     idNumber: '',
     address: '',
     paymentMethod: 'העברה בנקאית',
@@ -991,7 +991,7 @@ function getEmployerSettings(db, params) {
 function saveEmployerSettings(db, params) {
   requireManager(db, params)
   db.employer = {
-    name: String(params.name || '').trim() || 'גן מקום',
+    name: String(params.name || '').trim() || 'גן מקסים',
     idNumber: String(params.idNumber || '').trim(),
     address: String(params.address || '').trim(),
     paymentMethod: String(params.paymentMethod || '').trim() || 'העברה בנקאית',

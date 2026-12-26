@@ -1145,7 +1145,7 @@ export default function ManagerHome({ session, onLogout }) {
               <span>{monthTitle(payslip.month)}</span>
             </div>
             <div className="payslip-kindergarten">
-              {payslip.employerDetails?.name || 'גן מקום'}
+              {payslip.employerDetails?.name || 'גן מקסים'}
               {payslip.employerDetails?.idNumber ? ` · ח.פ./ת.ז. ${payslip.employerDetails.idNumber}` : ''}
               {payslip.employerDetails?.address ? ` · ${payslip.employerDetails.address}` : ''}
             </div>
