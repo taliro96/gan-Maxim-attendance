@@ -24,10 +24,29 @@ body,
   min-height: 100%;
 }
 
+/* כיוון הדף נקבע לפי שפת התצוגה — App.jsx מגדיר dir על <html>:
+   עברית = RTL, רוסית = LTR. (בעבר היה כאן direction: rtl קבוע ב-body,
+   שדרס את ה-dir של <html> והשאיר את המסכים הרוסיים ב-RTL.) */
+html[dir='rtl'] body {
+  direction: rtl;
+}
+
+html[dir='ltr'] body {
+  direction: ltr;
+}
+
+/* במצב רוסית (LTR), טקסט שהוגדר כמיושר לימין בעברית עובר לשמאל. */
+html[dir='ltr'] .history-date-cell,
+html[dir='ltr'] .profile-card span,
+html[dir='ltr'] .settings-list > button,
+html[dir='ltr'] .end-summary,
+html[dir='ltr'] .history-card-date {
+  text-align: left;
+}
+
 body {
   background: #f4f0ea;
   color: var(--ink);
-  direction: rtl;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
 }
 
@@ -1458,7 +1477,6 @@ input[type="month"] {
   background: #fff;
   box-shadow: 0 22px 60px rgba(20, 45, 70, .22);
   text-align: center;
-  direction: rtl;
 }
 
 .app-message-icon {
