@@ -1706,7 +1706,7 @@ input[type="month"] {
 
 .manager-tabs {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   margin: 0 16px 16px;
   padding: 4px;
   border-radius: 16px;
@@ -1719,13 +1719,14 @@ input[type="month"] {
 
 .manager-tabs button {
   flex: 0 0 auto;
-  min-height: 44px;
-  padding: 0 16px;
+  min-height: 42px;
+  padding: 0 12px;
   border: 0;
   border-radius: 13px;
   background: transparent;
   color: #718397;
   font: inherit;
+  font-size: 15px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -2471,7 +2472,7 @@ input[type="month"] {
   grid-template-columns: 44px 1fr 44px;
   align-items: center;
   gap: 8px;
-  padding: 12px 12px 10px;
+  padding: 10px 12px 8px;
   border-bottom: 1px solid #f0ece8;
 }
 
@@ -2496,8 +2497,8 @@ input[type="month"] {
 .employee-form-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px 16px 18px;
+  gap: 10px;
+  padding: 13px 16px 15px;
   border-bottom: 1px solid #f0ece8;
 }
 
@@ -2508,7 +2509,7 @@ input[type="month"] {
 .employee-form label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   color: #4a5a6c;
   font-size: 14px;
   font-weight: 700;
@@ -2518,7 +2519,7 @@ input[type="month"] {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  min-height: 46px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1px solid #dce3ea;
   border-radius: 14px;
@@ -2527,12 +2528,12 @@ input[type="month"] {
   color: #173456;
 }
 
-.employee-paytype { display: flex; flex-direction: column; gap: 6px; color: #4a5a6c; font-size: 14px; font-weight: 700; }
+.employee-paytype { display: flex; flex-direction: column; gap: 5px; color: #4a5a6c; font-size: 14px; font-weight: 700; }
 
 .employee-paytype-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
 .employee-paytype-buttons button {
-  min-height: 46px;
+  min-height: 44px;
   border: 1px solid #dce3ea;
   border-radius: 14px;
   background: #fff;
@@ -2966,7 +2967,7 @@ input[type="month"] {
 .employee-form-row label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   color: #4a5a6c;
   font-size: 14px;
   font-weight: 700;
@@ -2976,7 +2977,7 @@ input[type="month"] {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  min-height: 46px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1px solid #dce3ea;
   border-radius: 14px;

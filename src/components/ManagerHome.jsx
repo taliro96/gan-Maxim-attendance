@@ -115,6 +115,8 @@ export default function ManagerHome({ session, onLogout }) {
   const [employerOpen, setEmployerOpen] = useState(false)
   const [employerSaving, setEmployerSaving] = useState(false)
   const toastTimer = useRef(null)
+  const tabsRef = useRef(null)
+  const tabsScrolledOnceRef = useRef(false)
 
   const weekSunday = useMemo(() => addDays(sundayOf(new Date()), weekOffset * 7), [weekOffset])
   const weekDays = useMemo(() => [0, 1, 2, 3, 4].map((day) => addDays(weekSunday, day)), [weekSunday])
@@ -236,6 +238,19 @@ export default function ManagerHome({ session, onLogout }) {
     if (tab === 'employees') loadEmployees()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, weekOffset, payrollMonth, summaryMonth])
+
+  // Keep the active manager tab fully visible: when the tab changes (or on
+  // first render), scroll the tabs strip so the active button is in view.
+  // Instant on first render, smooth on a user tap.
+  useEffect(() => {
+    const nav = tabsRef.current
+    if (!nav) return
+    const active = nav.querySelector('button.active')
+    if (!active) return
+    const behavior = tabsScrolledOnceRef.current ? 'smooth' : 'auto'
+    tabsScrolledOnceRef.current = true
+    active.scrollIntoView({ behavior, inline: 'center', block: 'nearest' })
+  }, [tab])
 
   function shiftFor(employeeId, key) {
     return shifts.find((item) => item.employeeId === employeeId && item.date === key)
@@ -566,7 +581,7 @@ export default function ManagerHome({ session, onLogout }) {
         <button type="button" className="manager-logout" onClick={onLogout}>התנתקות</button>
       </header>
 
-      <nav className="manager-tabs" aria-label="לשוניות ניהול">
+      <nav className="manager-tabs" aria-label="לשוניות ניהול" ref={tabsRef}>
         {[
           ['shifts', 'משמרות'],
           ['today', 'היום'],
