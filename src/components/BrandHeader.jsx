@@ -2,7 +2,7 @@ import { ArrowBack } from './Icons'
 import { useLang } from '../i18n'
 
 export default function BrandHeader({ onBack, onMenu, hideBack = false }) {
-  const { t } = useLang()
+  const { lang, setLang, t } = useLang()
 
   return (
     <header className={`brand-header${hideBack ? ' home-header' : ''}`}>
@@ -25,17 +25,38 @@ export default function BrandHeader({ onBack, onMenu, hideBack = false }) {
         style={{ width: '140px', height: '68px', objectFit: 'contain' }}
       />
 
-      <button
-        className="header-icon-button"
-        onClick={onMenu}
-        aria-label={t('profile')}
-      >
-        <img
-          src="./profile-icon.png"
-          alt={t('profile')}
-          style={{ width: '48px', height: '48px', objectFit: 'contain' }}
-        />
-      </button>
+      <div className="header-actions">
+        <div className="header-lang-toggle" role="group" aria-label={t('language')}>
+          <button
+            type="button"
+            className={lang === 'he' ? 'active' : ''}
+            onClick={() => setLang('he')}
+            aria-label="עברית"
+          >
+            עב
+          </button>
+          <button
+            type="button"
+            className={lang === 'ru' ? 'active' : ''}
+            onClick={() => setLang('ru')}
+            aria-label="Русский"
+          >
+            RU
+          </button>
+        </div>
+
+        <button
+          className="header-icon-button"
+          onClick={onMenu}
+          aria-label={t('profile')}
+        >
+          <img
+            src="./profile-icon.png"
+            alt={t('profile')}
+            style={{ width: '48px', height: '48px', objectFit: 'contain' }}
+          />
+        </button>
+      </div>
     </header>
   )
 }

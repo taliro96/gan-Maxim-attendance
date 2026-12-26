@@ -211,10 +211,40 @@ button:disabled {
 .brand-header {
   position: relative;
   display: grid;
-  grid-template-columns: 48px 1fr 48px;
+  grid-template-columns: 48px 1fr auto;
   align-items: center;
   min-height: 76px;
   padding: 10px 14px;
+}
+
+/* קבוצת הכפתורים בצד הפרופיל: מתג שפה + אייקון פרופיל. */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* מתג שפה קומפקטי בראש המסך, ליד אייקון הפרופיל (מסכי עובדות בלבד). */
+.header-lang-toggle {
+  display: flex;
+  padding: 3px;
+  border-radius: 99px;
+  background: #eef0f2;
+}
+
+.header-lang-toggle button {
+  min-width: 34px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 99px;
+  color: #5f6772;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.header-lang-toggle button.active {
+  background: #20242a;
+  color: #fff;
 }
 
 .header-side {
@@ -1620,6 +1650,51 @@ input[type="month"] {
 
 .shifts-week { margin-bottom: 20px; }
 
+/* ניווט שבועות במסך "המשמרות שלי": שבוע אחד בכל פעם, עם חצים קודם/הבא. */
+.shifts-week-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+
+.shifts-week-nav h2 {
+  flex: 1;
+  margin: 0;
+  color: #183457;
+  font-size: 18px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.week-nav-btn {
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  color: #173456;
+  font-size: 26px;
+  line-height: 1;
+  box-shadow: 0 4px 14px rgba(61, 51, 42, .08);
+}
+
+.week-nav-btn:active { transform: scale(.94); }
+
+.current-week-btn {
+  display: block;
+  margin: 4px auto 14px;
+  padding: 8px 18px;
+  border-radius: 99px;
+  background: #fff;
+  color: #173456;
+  font-size: 14px;
+  font-weight: 800;
+  box-shadow: 0 4px 14px rgba(61, 51, 42, .08);
+}
+
 .shifts-week h2 {
   margin: 0 0 10px;
   color: #183457;
@@ -1727,11 +1802,6 @@ input[type="month"] {
   gap: 6px;
   margin: 0 16px 16px;
   padding: 4px;
-  /* Trailing padding on the scroll end (the left side in RTL) so the last
-     tabs ("עובדות", "משכורות") can actually be scrolled far enough to be
-     centered and shown in full — without it the row runs out of scroll
-     room and no centering math can reveal them completely. */
-  padding-inline-end: 28px;
   border-radius: 16px;
   background: #edf1f4;
   overflow-x: auto;

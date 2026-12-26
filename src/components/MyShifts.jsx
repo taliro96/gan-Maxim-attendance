@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import BrandHeader from './BrandHeader'
-import { useLang, WEEKDAY_LONG, localeFor, fmtMonthYear, fmtDayMonth, fmtDayMonthLong } from '../i18n'
+import { useLang, WEEKDAY_LONG, fmtDayMonth } from '../i18n'
 
 function pad(value) {
   return String(value).padStart(2, '0')
@@ -23,18 +23,15 @@ function sundayOf(date) {
   return next
 }
 
-function formatDay(date, lang) {
-  return fmtDayMonth(date, lang)
-}
-
-function weekTitle(sunday, lang) {
+// טווח השבוע לתצוגה: "27.12–31.12.2026" (שנה שונה בשני הקצוות: "28.12.2026 – 01.01.2027").
+function weekRange(sunday, lang) {
   const thursday = addDays(sunday, 4)
-  const sameMonth = sunday.getMonth() === thursday.getMonth()
-  const monthYear = fmtMonthYear(sunday, lang)
-  if (sameMonth) return `${sunday.getDate()}–${thursday.getDate()} ${monthYear}`
-  const startLabel = fmtDayMonthLong(sunday, lang)
-  const endLabel = new Intl.DateTimeFormat(localeFor(lang), { day: 'numeric', month: 'long', year: 'numeric' }).format(thursday)
-  return `${startLabel} – ${endLabel}`
+  const start = fmtDayMonth(sunday, lang)
+  const end = fmtDayMonth(thursday, lang)
+  if (sunday.getFullYear() === thursday.getFullYear()) {
+    return `${start}–${end}.${thursday.getFullYear()}`
+  }
+  return `${start}.${sunday.getFullYear()} – ${end}.${thursday.getFullYear()}`
 }
 
 export default function MyShifts({ session, onBack, onMenu }) {
@@ -42,21 +39,24 @@ export default function MyShifts({ session, onBack, onMenu }) {
   const [shifts, setShifts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  // 0 = השבוע הנוכחי, 1 = שבוע הבא, -1 = שבוע שעבר, וכך הלאה.
+  // מוצג שבוע אחד בכל פעם — לעולם לא רשימה אינסופית.
+  const [weekOffset, setWeekOffset] = useState(0)
 
   const KIND_LABELS = { full: t('kindFull'), morning: t('kindMorning'), afternoon: t('kindAfternoon') }
 
-  const weeks = useMemo(() => {
-    const thisSunday = sundayOf(new Date())
-    return [thisSunday, addDays(thisSunday, 7)]
-  }, [])
+  const sunday = useMemo(
+    () => sundayOf(addDays(new Date(), weekOffset * 7)),
+    [weekOffset],
+  )
 
   useEffect(() => {
     async function load() {
       setLoading(true)
       setError('')
       try {
-        const from = dateKey(weeks[0])
-        const to = dateKey(addDays(weeks[1], 4))
+        const from = dateKey(sunday)
+        const to = dateKey(addDays(sunday, 4))
         const result = await api('getShifts', {
           session: session.session,
           from,
@@ -70,7 +70,7 @@ export default function MyShifts({ session, onBack, onMenu }) {
       }
     }
     load()
-  }, [session?.session])
+  }, [session?.session, sunday])
 
   const byDate = useMemo(() => {
     const map = new Map()
@@ -86,12 +86,41 @@ export default function MyShifts({ session, onBack, onMenu }) {
         <h1 className="page-title">{t('myShifts')}</h1>
         <p className="shifts-subtitle">{t('myShiftsSubtitle')}</p>
 
+        <nav className="shifts-week-nav" aria-label={t('myShifts')}>
+          <button
+            type="button"
+            className="week-nav-btn"
+            onClick={() => setWeekOffset((offset) => offset - 1)}
+            aria-label={t('prevWeek')}
+          >
+            ‹
+          </button>
+          <h2>{t('weekLabel', { range: weekRange(sunday, lang) })}</h2>
+          <button
+            type="button"
+            className="week-nav-btn"
+            onClick={() => setWeekOffset((offset) => offset + 1)}
+            aria-label={t('nextWeek')}
+          >
+            ›
+          </button>
+        </nav>
+
+        {weekOffset !== 0 && (
+          <button
+            type="button"
+            className="current-week-btn"
+            onClick={() => setWeekOffset(0)}
+          >
+            {t('currentWeek')}
+          </button>
+        )}
+
         {loading && <div className="history-state">{t('loadingShifts')}</div>}
         {error && <div className="error">{error}</div>}
 
-        {!loading && !error && weeks.map((sunday, weekIndex) => (
-          <section className="shifts-week" key={dateKey(sunday)}>
-            <h2>{weekIndex === 0 ? t('thisWeek') : t('nextWeek')} · {weekTitle(sunday, lang)}</h2>
+        {!loading && !error && (
+          <section className="shifts-week">
             <div className="shifts-list">
               {[0, 1, 2, 3, 4].map((weekday) => {
                 const day = addDays(sunday, weekday)
@@ -101,7 +130,7 @@ export default function MyShifts({ session, onBack, onMenu }) {
                   <div className="shift-row" key={key}>
                     <div className="shift-day">
                       <strong>{WEEKDAY_LONG[lang][weekday]}</strong>
-                      <span>{formatDay(day, lang)}</span>
+                      <span>{fmtDayMonth(day, lang)}</span>
                     </div>
                     {shift ? (
                       <span className={`shift-kind-badge kind-${shift.kind}`}>
@@ -115,7 +144,7 @@ export default function MyShifts({ session, onBack, onMenu }) {
               })}
             </div>
           </section>
-        ))}
+        )}
 
         {!loading && !error && (
           <p className="shifts-note">{t('noShiftsWeekend')}</p>
