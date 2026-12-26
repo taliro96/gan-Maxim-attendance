@@ -45,16 +45,22 @@ export function ClockIcon({ className }) {
   )
 }
 
-// לוח שנה עם X — "הזנת היעדרות"
+// לוח שנה ורוד מלא עם תג עגול — "הזנת היעדרות".
+// עיצוב רך ומלא (לא קו מתאר): גוף ורוד בהיר, פס עליון ורוד כהה,
+// טבעות, נקודות יומן, ותג עיגול לבן עם X ורוד בפינה.
 export function CalendarXIcon({ className }) {
   return (
     <span className={`home-action-icon calendar-x-icon ${className || ''}`}>
-      <Svg>
-        <rect x="3.5" y="5" width="17" height="16" rx="3" />
-        <path d="M3.5 10h17" />
-        <path d="M8 3v4M16 3v4" />
-        <path d="M9.6 15.2l4.8 4.8M14.4 15.2l-4.8 4.8" />
-      </Svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="5" width="18" height="16" rx="4" fill="#ffe3ec" stroke="#ef5573" strokeWidth="1.6" />
+        <path d="M3 9a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v1H3V9z" fill="#f472a0" />
+        <path d="M8 2.8v3M16 2.8v3" stroke="#ef5573" strokeWidth="1.8" strokeLinecap="round" />
+        <circle cx="8" cy="14" r="1.1" fill="#ef5573" />
+        <circle cx="11.5" cy="14" r="1.1" fill="#ef5573" />
+        <circle cx="8" cy="17.5" r="1.1" fill="#ef5573" />
+        <circle cx="17.5" cy="17.5" r="5" fill="#ffffff" stroke="#ef5573" strokeWidth="1.6" />
+        <path d="M15.8 15.8l3.4 3.4M19.2 15.8l-3.4 3.4" stroke="#ef5573" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
     </span>
   )
 }

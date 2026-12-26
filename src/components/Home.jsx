@@ -125,7 +125,8 @@ function countAbsenceDays(items, type, year, monthIndex) {
 }
 
 function emptyManual(date) {
-  return { date, start: '', end: '', note: '' }
+  // ברירת מחדל לדיווח חדש: שעות הגן הרגילות, כדי שהתיבות לא ייראו ריקות.
+  return { date, start: '07:30', end: '16:30', note: '' }
 }
 
 function emptyAbsence(date) {
@@ -158,6 +159,9 @@ export default function Home({
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleteSaving, setDeleteSaving] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  // מאיפה נפתח טופס העריכה: 'home' = מהכפתורים בעמוד הבית,
+  // 'day' = מתוך גיליון היום. קובע לאן חוזרים בביטול/שמירה.
+  const [editorReturn, setEditorReturn] = useState('day')
 
   async function loadHistory() {
     if (!session?.session) return
@@ -209,34 +213,40 @@ export default function Home({
     setMonthDate(current => new Date(current.getFullYear(), current.getMonth() + offset, 1))
     setSelectedDay(null)
     setEditor(null)
+    setEditorReturn('day')
   }
 
   function openDay(key) {
     setSelectedDay(key)
     setEditor(null)
     setEditorError('')
+    setEditorReturn('day')
   }
 
   function openNewManual() {
     setEditor({ mode: 'manual', source: 'new', data: emptyManual(selectedDay) })
     setEditorError('')
+    setEditorReturn('day')
   }
 
   function openNewAbsence() {
     setEditor({ mode: 'absence', source: 'new', data: emptyAbsence(selectedDay) })
     setEditorError('')
+    setEditorReturn('day')
   }
 
   function openNewManualToday() {
     setSelectedDay(todayKey)
     setEditor({ mode: 'manual', source: 'new', data: emptyManual(todayKey) })
     setEditorError('')
+    setEditorReturn('home')
   }
 
   function openNewAbsenceToday() {
     setSelectedDay(todayKey)
     setEditor({ mode: 'absence', source: 'new', data: emptyAbsence(todayKey) })
     setEditorError('')
+    setEditorReturn('home')
   }
 
   function openEdit(item) {
@@ -245,6 +255,22 @@ export default function Home({
     } else {
       setEditor({ mode: 'manual', source: 'edit', recordId: item.id, data: { date: item.date || selectedDay, start: item.start || '', end: item.end || '', note: item.note || '' } })
     }
+    setEditorError('')
+    setEditorReturn('day')
+  }
+
+  // סגירת טופס העריכה: אם הטופס נפתח מהכפתורים בעמוד הבית, חוזרים
+  // ישר לבית (סוגרים גם את גיליון היום שנפתח מתחת לטופס). אם נפתח
+  // מתוך גיליון היום, חוזרים לגיליון היום.
+  function closeEditor() {
+    setEditor(null)
+    setEditorError('')
+    if (editorReturn === 'home') setSelectedDay(null)
+  }
+
+  function closeDaySheet() {
+    setSelectedDay(null)
+    setEditor(null)
     setEditorError('')
   }
 
@@ -302,7 +328,9 @@ export default function Home({
           await api('saveAbsence', { session: session.session, employeeId: session.employeeId, ...editor.data })
         }
       }
+      const returnHome = editorReturn === 'home'
       setEditor(null)
+      if (returnHome) setSelectedDay(null)
       await loadHistory()
     } catch (requestError) {
       setEditorError(
@@ -483,10 +511,10 @@ export default function Home({
       )}
 
       {selectedDay && (
-        <div className="calendar-day-backdrop" onClick={() => setSelectedDay(null)}>
+        <div className="calendar-day-backdrop" onClick={closeDaySheet}>
           <section className="calendar-day-modal" onClick={event => event.stopPropagation()}>
             <div className="calendar-modal-handle" />
-            <button type="button" className="calendar-day-close" onClick={() => setSelectedDay(null)}>×</button>
+            <button type="button" className="calendar-day-close" onClick={closeDaySheet}>×</button>
             <h2>{dayTitle(selectedDay)}</h2>
 
             {!editor && (
@@ -535,7 +563,7 @@ export default function Home({
                       <label>התחלה<input type="time" value={editor.data.start} onChange={e => updateEditor({ start: e.target.value })} required /></label>
                       <label>סיום<input type="time" value={editor.data.end} onChange={e => updateEditor({ end: e.target.value })} required /></label>
                     </div>
-                    <label>הערה<textarea value={editor.data.note} onChange={e => updateEditor({ note: e.target.value })} /></label>
+                    <label>הערה<textarea value={editor.data.note} placeholder="הערה (אופציונלי)" onChange={e => updateEditor({ note: e.target.value })} /></label>
                     {isSaturdayKey(editor.data.date) && (
                       <div className="calendar-editor-error">בשבת לא עובדים — לא ניתן לשמור שעות עבודה לתאריך הזה</div>
                     )}
@@ -547,11 +575,11 @@ export default function Home({
                       <label>מתאריך<input type="date" value={editor.data.from} onChange={e => updateEditor({ from: e.target.value, to: editor.data.to < e.target.value ? e.target.value : editor.data.to })} required /></label>
                       <label>עד תאריך<input type="date" min={editor.data.from} value={editor.data.to} onChange={e => updateEditor({ to: e.target.value })} required /></label>
                     </div>
-                    <label>הערה<textarea value={editor.data.note} onChange={e => updateEditor({ note: e.target.value })} /></label>
+                    <label>הערה<textarea value={editor.data.note} placeholder="הערה (אופציונלי)" onChange={e => updateEditor({ note: e.target.value })} /></label>
                   </>
                 )}
                 {editorError && <div className="calendar-editor-error">{editorError}</div>}
-                <div className="calendar-editor-actions"><button type="button" onClick={() => setEditor(null)}>ביטול</button><button type="submit" disabled={editorSaving || (editor.mode === 'manual' && isSaturdayKey(editor.data.date))}>{editorSaving ? 'שומרת…' : 'שמירה'}</button></div>
+                <div className="calendar-editor-actions"><button type="button" onClick={closeEditor}>ביטול</button><button type="submit" disabled={editorSaving || (editor.mode === 'manual' && isSaturdayKey(editor.data.date))}>{editorSaving ? 'שומרת…' : 'שמירה'}</button></div>
               </form>
             )}
           </section>

@@ -714,7 +714,8 @@ button:disabled {
   box-shadow: var(--shadow);
 }
 
-.settings-list button {
+/* כפתורי התפריט בלבד (ילדים ישירים) — לא המתגים שבתוך שורות ההגדרות */
+.settings-list > button {
   width: 100%;
   min-height: 58px;
   display: grid;
@@ -726,7 +727,7 @@ button:disabled {
   text-align: right;
 }
 
-.settings-list button:last-child {
+.settings-list > button:last-child {
   border-bottom: 0;
 }
 
@@ -2695,7 +2696,7 @@ input[type="month"] {
 
 .settings-row:last-child { border-bottom: 0; }
 
-.settings-row-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.settings-row-text { display: flex; flex: 1 1 auto; flex-direction: column; gap: 3px; min-width: 0; }
 
 .settings-row-text strong { color: #173456; font-size: 15px; }
 
@@ -2725,6 +2726,15 @@ input[type="month"] {
 .toggle-switch.on { background: #1e815c; }
 
 .toggle-switch.on .toggle-knob { transform: translateX(-22px); }
+
+/* המתג בהתראות תמיד בגודל קבוע (52×32 בערך) — לא יימתח לרוחב השורה
+   ולא יכסה את הטקסט, בשום רוחב מסך. */
+.settings-list .toggle-switch {
+  width: 54px;
+  min-height: 0;
+  padding: 3px;
+  display: block;
+}
 
 .settings-saved {
   min-height: 24px;
