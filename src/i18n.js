@@ -100,7 +100,7 @@ export const translations = {
     delete: 'מחיקה',
     date: 'תאריך',
     note: 'הערה',
-    noteForgottenCheckout: 'נשכחה יציאה — הוזן ידנית',
+    noteForgottenCheckout: 'חסרה שעת יציאה',
     start: 'התחלה',
     end: 'סיום',
     startTime: 'שעת התחלה',
@@ -292,7 +292,7 @@ export const translations = {
     delete: 'Удалить',
     date: 'Дата',
     note: 'Примечание',
-    noteForgottenCheckout: 'Выход не отмечен — введено вручную',
+    noteForgottenCheckout: 'Время выхода не указано',
     start: 'Начало',
     end: 'Окончание',
     startTime: 'Время начала',
@@ -495,7 +495,10 @@ export function absenceTypeLabel(value, t) {
 // בדיוק כפי שהוקלדו, באיזו שפה שהוקלדו. המיפוי כאן לפי הטקסט השמור
 // מכסה גם רשומות שכבר נשמרו (למשל ב-localStorage) עם הטקסט העברי.
 const SYSTEM_NOTES = {
+  // הנוסח הישן — נשמר כדי שרשומות שכבר נשמרו (למשל ב-localStorage)
+  // עם הטקסט העברי הישן יוצגו גם הן בנוסח החדש, בשפת התצוגה.
   'נשכחה יציאה — הוזן ידנית': 'noteForgottenCheckout',
+  'חסרה שעת יציאה': 'noteForgottenCheckout',
 }
 
 export function displayNote(note, t) {

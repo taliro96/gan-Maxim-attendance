@@ -61,6 +61,82 @@ function formatHours(totalHours) {
   return `${pad(hours)}:${pad(minutes)}`
 }
 
+// שבועות החודש (ראשון–שבת, שבוע קלנדרי מלא) — לתצוגת ימי נוכחות
+// שבוע־שבוע בסיכום העובדות. שבוע מלא כדי ששום רשומה לא תיעלם
+// (בנתוני הדמו יש גם רשומות יום שישי).
+function monthWeeks(monthKey) {
+  const [year, month] = monthKey.split('-').map(Number)
+  if (!year || !month) return []
+  const first = new Date(year, month - 1, 1)
+  const last = new Date(year, month, 0)
+  const weeks = []
+  let sunday = sundayOf(first)
+  while (sunday <= last) {
+    weeks.push({ sunday, saturday: addDays(sunday, 6) })
+    sunday = addDays(sunday, 7)
+  }
+  return weeks
+}
+
+// "שבוע 20.12–26.12.2026" (שנה שונה בשני הקצוות: "28.12.2026 – 03.01.2027").
+function weekRangeLabel(sunday, saturday) {
+  const start = formatDay(sunday)
+  const end = formatDay(saturday)
+  if (sunday.getFullYear() === saturday.getFullYear()) {
+    return `שבוע ${start}–${end}.${saturday.getFullYear()}`
+  }
+  return `שבוע ${start}.${sunday.getFullYear()} – ${end}.${saturday.getFullYear()}`
+}
+
+// --- ייצוא אקסל: ערכים מטיפוסים אמיתיים ---
+// כדי שהקובץ ייפתח ב-Google Sheets כנתונים שאפשר לערוך, למיין ולסנן —
+// לא כמחרוזות. כל תא נבנה כאובייקט SheetJS עם t/v/z, ו-aoa_to_sheet
+// מעביר אובייקטי תא כאלה כמו שהם.
+function excelDateCell(isoDate) {
+  if (!isoDate) return ''
+  const [year, month, day] = String(isoDate).split('-').map(Number)
+  if (!year || !month || !day) return String(isoDate)
+  return { t: 'd', v: new Date(year, month - 1, day, 12), z: 'dd/mm/yyyy' }
+}
+
+// שעת שעון "07:42" כערך זמן אמיתי של אקסל (שבריר של יממה).
+function excelClockCell(hhmm) {
+  const match = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/)
+  if (!match) return ''
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  if (minutes > 59) return ''
+  return {
+    t: 'n',
+    v: (hours * 60 + minutes) / 1440,
+    z: hours > 23 ? '[h]:mm' : 'hh:mm',
+  }
+}
+
+// משך זמן בשעות עשרוניות (למשל 34.58) כערך זמן אמיתי של אקסל —
+// הפורמט [h]:mm מציג גם מעל 24 שעות (34:35) ולא "גולש" ליום הבא.
+function excelDurationCell(decimalHours) {
+  if (decimalHours === '' || decimalHours === null || decimalHours === undefined) return ''
+  const value = Number(decimalHours)
+  if (!Number.isFinite(value) || value < 0) return ''
+  return { t: 'n', v: value / 24, z: '[h]:mm' }
+}
+
+// סכום כסף כמספר אמיתי עם 2 ספרות אחרי הנקודה.
+function excelMoneyCell(value) {
+  if (value === '' || value === null || value === undefined) return ''
+  const number = Number(value)
+  if (!Number.isFinite(number)) return ''
+  return { t: 'n', v: Math.round(number * 100) / 100, z: '#,##0.00' }
+}
+
+// הערה מערכתית ישנה ("נשכחה יציאה — הוזן ידנית") מוצגת בנוסח החדש
+// גם בקובץ האקסל. הערות חופשיות שהעובדת הקלידה עוברות כפי שהן.
+function excelNote(note) {
+  if (String(note || '').trim() === 'נשכחה יציאה — הוזן ידנית') return 'חסרה שעת יציאה'
+  return note || ''
+}
+
 function currentMonthKey() {
   const now = new Date()
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}`
@@ -104,6 +180,8 @@ export default function ManagerHome({ session, onLogout }) {
   const [summary, setSummary] = useState(null)
   const [summaryMonth, setSummaryMonth] = useState(currentMonthKey)
   const [expandedSummary, setExpandedSummary] = useState({})
+  // אינדקס השבוע המוצג בימי הנוכחות של כל עובדת בסיכום (שבוע אחד בכל פעם).
+  const [summaryWeekIndex, setSummaryWeekIndex] = useState({})
   const [employees, setEmployees] = useState([])
   const [employeeForm, setEmployeeForm] = useState(null)
   const [employeeFormError, setEmployeeFormError] = useState('')
@@ -119,6 +197,28 @@ export default function ManagerHome({ session, onLogout }) {
 
   const weekSunday = useMemo(() => addDays(sundayOf(new Date()), weekOffset * 7), [weekOffset])
   const weekDays = useMemo(() => [0, 1, 2, 3, 4].map((day) => addDays(weekSunday, day)), [weekSunday])
+
+  // שבועות החודש המוצג בסיכום העובדות, והשבוע הנוכחי בתוכם
+  // (1- רק כשהחודש המוצג הוא החודש הנוכחי).
+  const summaryWeeks = useMemo(
+    () => monthWeeks(summary?.month || currentMonthKey()),
+    [summary?.month],
+  )
+  const summaryCurrentWeekIndex = useMemo(() => {
+    if (!summary || summary.month !== currentMonthKey()) return -1
+    const today = dateKey(new Date())
+    const containing = summaryWeeks.findIndex(
+      ({ sunday, saturday }) => today >= dateKey(sunday) && today <= dateKey(saturday),
+    )
+    if (containing >= 0) return containing
+    // אין שבוע שמכיל את היום (לא אמור לקרות בחודש הנוכחי) —
+    // נופלים על השבוע האחרון שהסתיים.
+    let lastEnded = -1
+    summaryWeeks.forEach(({ saturday }, index) => {
+      if (today > dateKey(saturday)) lastEnded = index
+    })
+    return lastEnded
+  }, [summary, summaryWeeks])
 
   useEffect(() => () => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
@@ -238,6 +338,11 @@ export default function ManagerHome({ session, onLogout }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, weekOffset, payrollMonth, summaryMonth])
 
+  // מעבר חודש בסיכום מאפס את בחירת השבוע לכל עובדת.
+  useEffect(() => {
+    setSummaryWeekIndex({})
+  }, [summaryMonth])
+
   function shiftFor(employeeId, key) {
     return shifts.find((item) => item.employeeId === employeeId && item.date === key)
   }
@@ -278,6 +383,16 @@ export default function ManagerHome({ session, onLogout }) {
 
   function toggleSummary(employeeId) {
     setExpandedSummary((current) => ({ ...current, [employeeId]: !current[employeeId] }))
+  }
+
+  // אינדקס השבוע המוצג לעובדת בסיכום. ברירת מחדל: השבוע הנוכחי,
+  // או השבוע האחרון בחודש כשצופים בחודש שעבר.
+  function summaryWeekIndexFor(employeeId) {
+    const lastIndex = Math.max(summaryWeeks.length - 1, 0)
+    const stored = summaryWeekIndex[employeeId]
+    if (typeof stored === 'number') return Math.min(Math.max(stored, 0), lastIndex)
+    if (summaryCurrentWeekIndex >= 0) return summaryCurrentWeekIndex
+    return lastIndex
   }
 
   function openNewEmployee() {
@@ -422,6 +537,32 @@ export default function ManagerHome({ session, onLogout }) {
     XLSX.writeFile(workbook, filename)
   }
 
+  // שיתוף קובץ אקסל (Web Share API עם קבצים — עובד באייפון ובאנדרואיד).
+  // מחזיר true אם השיתוף בוצע או בוטל על ידי המשתמשת, false אם שיתוף
+  // קבצים לא נתמך בדפדפן — ואז הקורא יוריד את הקובץ כרגיל.
+  async function shareWorkbook(workbook, filename) {
+    try {
+      const data = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' })
+      const file = new File(
+        [data],
+        filename,
+        { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+      )
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.canShare &&
+        navigator.canShare({ files: [file] })
+      ) {
+        await navigator.share({ files: [file], title: filename })
+        showToast('הקובץ שותף ✓')
+        return true
+      }
+    } catch (error) {
+      if (error && error.name === 'AbortError') return true
+    }
+    return false
+  }
+
   function payrollSheetRows(payslips) {
     const header = [
       'שם', 'ת.ז.', 'תאריך תחילת עבודה', 'היקף משרה', 'ימי עבודה', 'סה״כ שעות',
@@ -433,54 +574,56 @@ export default function ManagerHome({ session, onLogout }) {
     const rows = payslips.map((item) => ([
       item.name,
       item.idNumber || '',
-      item.startDate || '',
+      excelDateCell(item.startDate),
       item.jobScope || '',
       item.daysWorked,
-      item.totalHours,
+      excelDurationCell(item.totalHours),
       item.payType === 'hourly' ? item.hourlyRate : '',
       item.payType === 'monthly' ? item.monthlySalary : '',
-      item.gross,
-      item.deductions.incomeTax,
-      item.deductions.nationalInsurance,
-      item.deductions.healthInsurance,
-      item.deductions.pensionEmployee,
-      item.deductions.hishtalmutEmployee,
-      item.deductions.totalDeductions,
-      item.deductions.net,
-      item.employer.pensionEmployer,
-      item.employer.severance,
-      item.employer.employerNationalInsurance,
-      item.employer.hishtalmutEmployer,
-      item.employer.totalCost,
+      excelMoneyCell(item.gross),
+      excelMoneyCell(item.deductions.incomeTax),
+      excelMoneyCell(item.deductions.nationalInsurance),
+      excelMoneyCell(item.deductions.healthInsurance),
+      excelMoneyCell(item.deductions.pensionEmployee),
+      excelMoneyCell(item.deductions.hishtalmutEmployee),
+      excelMoneyCell(item.deductions.totalDeductions),
+      excelMoneyCell(item.deductions.net),
+      excelMoneyCell(item.employer.pensionEmployer),
+      excelMoneyCell(item.employer.severance),
+      excelMoneyCell(item.employer.employerNationalInsurance),
+      excelMoneyCell(item.employer.hishtalmutEmployer),
+      excelMoneyCell(item.employer.totalCost),
     ]))
     rows.push([
       'סה״כ', '', '', '', '', '',
       '', '',
-      payslips.reduce((sum, item) => sum + item.gross, 0),
-      payslips.reduce((sum, item) => sum + item.deductions.incomeTax, 0),
-      payslips.reduce((sum, item) => sum + item.deductions.nationalInsurance, 0),
-      payslips.reduce((sum, item) => sum + item.deductions.healthInsurance, 0),
-      payslips.reduce((sum, item) => sum + item.deductions.pensionEmployee, 0),
-      payslips.reduce((sum, item) => sum + item.deductions.hishtalmutEmployee, 0),
-      payslips.reduce((sum, item) => sum + item.deductions.totalDeductions, 0),
-      payslips.reduce((sum, item) => sum + item.deductions.net, 0),
-      payslips.reduce((sum, item) => sum + item.employer.pensionEmployer, 0),
-      payslips.reduce((sum, item) => sum + item.employer.severance, 0),
-      payslips.reduce((sum, item) => sum + item.employer.employerNationalInsurance, 0),
-      payslips.reduce((sum, item) => sum + item.employer.hishtalmutEmployer, 0),
-      payslips.reduce((sum, item) => sum + item.employer.totalCost, 0),
+      excelMoneyCell(payslips.reduce((sum, item) => sum + item.gross, 0)),
+      excelMoneyCell(payslips.reduce((sum, item) => sum + item.deductions.incomeTax, 0)),
+      excelMoneyCell(payslips.reduce((sum, item) => sum + item.deductions.nationalInsurance, 0)),
+      excelMoneyCell(payslips.reduce((sum, item) => sum + item.deductions.healthInsurance, 0)),
+      excelMoneyCell(payslips.reduce((sum, item) => sum + item.deductions.pensionEmployee, 0)),
+      excelMoneyCell(payslips.reduce((sum, item) => sum + item.deductions.hishtalmutEmployee, 0)),
+      excelMoneyCell(payslips.reduce((sum, item) => sum + item.deductions.totalDeductions, 0)),
+      excelMoneyCell(payslips.reduce((sum, item) => sum + item.deductions.net, 0)),
+      excelMoneyCell(payslips.reduce((sum, item) => sum + item.employer.pensionEmployer, 0)),
+      excelMoneyCell(payslips.reduce((sum, item) => sum + item.employer.severance, 0)),
+      excelMoneyCell(payslips.reduce((sum, item) => sum + item.employer.employerNationalInsurance, 0)),
+      excelMoneyCell(payslips.reduce((sum, item) => sum + item.employer.hishtalmutEmployer, 0)),
+      excelMoneyCell(payslips.reduce((sum, item) => sum + item.employer.totalCost, 0)),
     ])
     return [header, ...rows]
   }
 
-  async function downloadPayrollExcel() {
+  async function downloadPayrollExcel(share = false) {
     try {
       const result = await api('getPayrollFull', { session: session.session, month: payrollMonth })
       const workbook = XLSX.utils.book_new()
       const sheet = XLSX.utils.aoa_to_sheet(payrollSheetRows(result.payslips || []))
       sheet['!cols'] = [{ wch: 16 }, { wch: 11 }, { wch: 13 }, { wch: 12 }, { wch: 10 }, { wch: 10 }]
       XLSX.utils.book_append_sheet(workbook, sheet, `משכורות ${payrollMonth}`)
-      downloadWorkbook(workbook, `משכורות-${payrollMonth}.xlsx`)
+      const filename = `משכורות-${payrollMonth}.xlsx`
+      if (share && (await shareWorkbook(workbook, filename))) return
+      downloadWorkbook(workbook, filename)
       showToast('קובץ האקסל הורד ✓')
     } catch {
       showToast('לא ניתן לייצא לאקסל', 'error')
@@ -490,18 +633,18 @@ export default function ManagerHome({ session, onLogout }) {
   function hoursSheetRows(employee) {
     const header = ['תאריך', 'יום', 'כניסה', 'יציאה', 'סה״כ שעות', 'סוג דיווח', 'הערה']
     const rows = (employee.attendance || []).map((record) => ([
-      record.date,
+      excelDateCell(record.date),
       new Intl.DateTimeFormat('he-IL', { weekday: 'long' }).format(new Date(`${record.date}T12:00:00`)),
-      record.start || '',
-      record.end || '',
-      record.total || '',
+      excelClockCell(record.start),
+      excelClockCell(record.end),
+      excelClockCell(record.total),
       record.reportType || '',
-      record.note || '',
+      excelNote(record.note),
     ]))
     rows.push([])
     rows.push(['סיכום חודשי', '', '', '', '', '', ''])
     rows.push(['ימי עבודה', employee.daysWorked, '', '', '', '', ''])
-    rows.push(['סה״כ שעות', formatHours(employee.totalHours), '', '', '', '', ''])
+    rows.push(['סה״כ שעות', excelDurationCell(employee.totalHours), '', '', '', '', ''])
     rows.push(['ימי חופשה', employee.vacationDays, '', '', '', '', ''])
     rows.push(['ימי מחלה', employee.sickDays, '', '', '', '', ''])
     if ((employee.absences || []).length > 0) {
@@ -519,17 +662,19 @@ export default function ManagerHome({ session, onLogout }) {
     return clean.slice(0, 31)
   }
 
-  function downloadHoursExcel(employee) {
+  async function downloadHoursExcel(employee, share = false) {
     if (!summary) return
     const workbook = XLSX.utils.book_new()
     const sheet = XLSX.utils.aoa_to_sheet(hoursSheetRows(employee))
     sheet['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 8 }, { wch: 8 }, { wch: 11 }, { wch: 10 }, { wch: 24 }]
     XLSX.utils.book_append_sheet(workbook, sheet, sheetNameFor(employee.name))
-    downloadWorkbook(workbook, `סיכום-שעות-${employee.name}-${summary.month}.xlsx`)
+    const filename = `סיכום-שעות-${employee.name}-${summary.month}.xlsx`
+    if (share && (await shareWorkbook(workbook, filename))) return
+    downloadWorkbook(workbook, filename)
     showToast('קובץ סיכום השעות הורד ✓')
   }
 
-  function downloadAllHoursExcel() {
+  async function downloadAllHoursExcel(share = false) {
     if (!summary) return
     const workbook = XLSX.utils.book_new()
     for (const employee of summary.employees) {
@@ -537,7 +682,9 @@ export default function ManagerHome({ session, onLogout }) {
       sheet['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 8 }, { wch: 8 }, { wch: 11 }, { wch: 10 }, { wch: 24 }]
       XLSX.utils.book_append_sheet(workbook, sheet, sheetNameFor(employee.name))
     }
-    downloadWorkbook(workbook, `סיכום-שעות-כל-העובדות-${summary.month}.xlsx`)
+    const filename = `סיכום-שעות-כל-העובדות-${summary.month}.xlsx`
+    if (share && (await shareWorkbook(workbook, filename))) return
+    downloadWorkbook(workbook, filename)
     showToast('קובץ סיכום השעות הורד ✓')
   }
 
@@ -792,12 +939,33 @@ ${clone.outerHTML}
             <button type="button" onClick={() => setSummaryMonth((value) => shiftMonth(value, 1))} aria-label="חודש הבא">›</button>
           </div>
 
-          <button type="button" className="payroll-csv-button" onClick={downloadAllHoursExcel}>
-            ייצוא סיכום שעות — כל העובדות (Excel)
-          </button>
+          <div className="export-row">
+            <button type="button" className="payroll-csv-button" onClick={() => downloadAllHoursExcel(false)}>
+              ייצוא סיכום שעות — כל העובדות (Excel)
+            </button>
+            <button type="button" className="payroll-share-button" onClick={() => downloadAllHoursExcel(true)}>
+              שיתוף (Excel)
+            </button>
+          </div>
 
           <div className="summary-list">
-            {summary.employees.map((employee) => (
+            {summary.employees.map((employee) => {
+              // שבוע אחד בכל פעם — לעולם לא רשימה אינסופית של ימים.
+              const weekIndex = summaryWeekIndexFor(employee.employeeId)
+              const week = summaryWeeks[weekIndex]
+              const weekStart = week ? dateKey(week.sunday) : ''
+              const weekEnd = week ? dateKey(week.saturday) : ''
+              const weekRecords = week
+                ? employee.attendance.filter(
+                  (record) => record.date >= weekStart && record.date <= weekEnd,
+                )
+                : []
+              const weekAbsences = week
+                ? employee.absences.filter(
+                  (absence) => absence.from <= weekEnd && absence.to >= weekStart,
+                )
+                : []
+              return (
               <article className="summary-card" key={employee.employeeId}>
                 <div className="summary-card-head">
                   <strong>{employee.name}</strong>
@@ -816,26 +984,74 @@ ${clone.outerHTML}
                 >
                   {expandedSummary[employee.employeeId] ? 'הסתרת ימי נוכחות ▴' : `הצגת ימי נוכחות (${employee.attendance.length}) ▾`}
                 </button>
-                <button
-                  type="button"
-                  className="summary-excel-button"
-                  onClick={() => downloadHoursExcel(employee)}
-                >
-                  קובץ סיכום שעות (Excel)
-                </button>
+                <div className="export-row export-row-tight">
+                  <button
+                    type="button"
+                    className="summary-excel-button"
+                    onClick={() => downloadHoursExcel(employee, false)}
+                  >
+                    קובץ סיכום שעות (Excel)
+                  </button>
+                  <button
+                    type="button"
+                    className="summary-share-button"
+                    onClick={() => downloadHoursExcel(employee, true)}
+                  >
+                    שיתוף (Excel)
+                  </button>
+                </div>
                 {expandedSummary[employee.employeeId] && (
                   <div className="summary-days">
-                    {employee.attendance.length === 0 && (
-                      <p className="summary-empty">אין דיווחי נוכחות החודש</p>
+                    <nav className="shifts-week-nav" aria-label="ימי נוכחות לפי שבוע">
+                      <button
+                        type="button"
+                        className="week-nav-btn"
+                        onClick={() => setSummaryWeekIndex((prev) => ({
+                          ...prev,
+                          [employee.employeeId]: Math.max(weekIndex - 1, 0),
+                        }))}
+                        aria-label="שבוע קודם"
+                        disabled={weekIndex <= 0}
+                      >
+                        ‹
+                      </button>
+                      <h2>{week ? weekRangeLabel(week.sunday, week.saturday) : ''}</h2>
+                      <button
+                        type="button"
+                        className="week-nav-btn"
+                        onClick={() => setSummaryWeekIndex((prev) => ({
+                          ...prev,
+                          [employee.employeeId]: Math.min(weekIndex + 1, summaryWeeks.length - 1),
+                        }))}
+                        aria-label="שבוע הבא"
+                        disabled={weekIndex >= summaryWeeks.length - 1}
+                      >
+                        ›
+                      </button>
+                    </nav>
+                    {summary.month === currentMonthKey() && summaryCurrentWeekIndex >= 0 && weekIndex !== summaryCurrentWeekIndex && (
+                      <button
+                        type="button"
+                        className="current-week-btn"
+                        onClick={() => setSummaryWeekIndex((prev) => ({
+                          ...prev,
+                          [employee.employeeId]: summaryCurrentWeekIndex,
+                        }))}
+                      >
+                        השבוע הנוכחי
+                      </button>
                     )}
-                    {employee.attendance.map((record) => (
+                    {weekRecords.length === 0 && weekAbsences.length === 0 && (
+                      <p className="summary-empty">אין דיווחי נוכחות בשבוע זה</p>
+                    )}
+                    {weekRecords.map((record) => (
                       <div className="summary-day" key={record.id}>
                         <span>{formatDateLong(record.date)}</span>
                         <strong>{record.start || '—'} – {record.end || '…'}</strong>
                         <span>{record.total || ''}</span>
                       </div>
                     ))}
-                    {employee.absences.map((absence) => (
+                    {weekAbsences.map((absence) => (
                       <div className="summary-day absence" key={absence.id}>
                         <span>{absence.type} · {formatDateLong(absence.from)}{absence.to !== absence.from ? ` – ${formatDateLong(absence.to)}` : ''}</span>
                         <strong>{absence.note || ''}</strong>
@@ -844,7 +1060,8 @@ ${clone.outerHTML}
                   </div>
                 )}
               </article>
-            ))}
+              )
+            })}
           </div>
         </section>
       )}
@@ -1245,9 +1462,14 @@ ${clone.outerHTML}
           <button type="button" className="payroll-csv-button" onClick={downloadPayrollCsv}>
             הורדת טבלת משכורות (CSV)
           </button>
-          <button type="button" className="payroll-excel-button" onClick={downloadPayrollExcel}>
-            ייצוא לאקסל — כל העובדות
-          </button>
+          <div className="export-row">
+            <button type="button" className="payroll-excel-button" onClick={() => downloadPayrollExcel(false)}>
+              ייצוא לאקסל — כל העובדות
+            </button>
+            <button type="button" className="payroll-share-button" onClick={() => downloadPayrollExcel(true)}>
+              שיתוף (Excel)
+            </button>
+          </div>
 
           <div className="payroll-list">
             {payroll.employees.map((employee) => (

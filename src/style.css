@@ -3234,6 +3234,56 @@ input[type="month"] {
   font-weight: 800;
 }
 
+/* שורת הורדה + שיתוף של קובץ אקסל — שני כפתורים זה לצד זה. */
+.export-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.export-row > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.export-row .payroll-excel-button,
+.export-row .payroll-csv-button,
+.export-row .summary-excel-button {
+  margin: 0;
+}
+
+.export-row-tight {
+  margin-top: 10px;
+  margin-bottom: 0;
+}
+
+.payroll-share-button {
+  min-height: 48px;
+  border: 2px solid #1e815c;
+  border-radius: 16px;
+  background: #fff;
+  color: #1e815c;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.summary-share-button {
+  min-height: 42px;
+  margin-top: 0;
+  border: 2px solid #176bc2;
+  border-radius: 13px;
+  background: #fff;
+  color: #176bc2;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.week-nav-btn:disabled {
+  opacity: .35;
+}
+
 .payslip-sheet { width: min(100%, 560px); }
 
 .payslip-section-title {

@@ -205,7 +205,7 @@ function seedDb() {
   const templates = [
     { start: '07:45', end: '16:30', reportType: 'נוכחות', note: '' },
     { start: '07:50', end: '16:15', reportType: 'נוכחות', note: '' },
-    { start: '07:45', end: '', reportType: 'ידני', note: 'נשכחה יציאה — הוזן ידנית' },
+    { start: '07:45', end: '', reportType: 'ידני', note: 'חסרה שעת יציאה' },
     { start: '08:00', end: '16:45', reportType: 'נוכחות', note: '' },
     { start: '07:40', end: '16:20', reportType: 'נוכחות', note: '' },
   ]
