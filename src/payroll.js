@@ -11,11 +11,10 @@ export const CREDIT_POINT_MONTHLY = 242
 export const NI_LOW_CEILING = 7703
 export const NI_HIGH_CEILING = 51910
 
-// סוגי היעדרות — בדיוק שלושה: חופשה, מחלה, ויום בתשלום על
-// חשבון המערכת (למשל יום חג) — יום בתשלום שלא מוריד מיתרת
-// חופשה/מחלה. אין סוג "לא בתשלום": יום בלי עבודה פשוט לא
-// משולם (אין שעות = אין תשלום). הערך נשמר בעברית בנתונים.
-export const SYSTEM_PAID_TYPE = 'בתשלום על חשבון המערכת'
+// סוגי היעדרות — בדיוק שניים: חופשה ומחלה. אין סוג "לא בתשלום":
+// יום בלי עבודה פשוט לא משולם (אין שעות = אין תשלום). יום חג הוא
+// יום סגור בלוח השנה, לא סוג היעדרות — הוא בתשלום מעצם היותו
+// סגור. הערך נשמר בעברית בנתונים.
 
 // מדרגות מס הכנסה חודשיות 2026 (בקירוב, לפי פרסומי רשות המסים).
 export const TAX_BRACKETS = [
@@ -408,6 +407,8 @@ export function buildPayslip({
     totalMinutes: monthSummary?.totalMinutes || 0,
     vacationDays: monthSummary?.vacationDays || 0,
     sickDays: monthSummary?.sickDays || 0,
+    closedPaidDays: monthSummary?.closedPaidDays || 0,
+    closedPay: monthSummary?.closedPay || 0,
     vacationBalance: employee.vacationBalance ?? null,
     sickBalance: employee.sickBalance ?? null,
     gross,
