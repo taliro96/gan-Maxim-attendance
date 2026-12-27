@@ -1031,7 +1031,8 @@ export default function ManagerHome({ session, onLogout }) {
     rows.push(['סה״כ שעות', excelDurationCell(employee.totalHours), '', '', '', '', ''])
     rows.push(['ימי חופשה', employee.vacationDays, '', '', '', '', ''])
     rows.push(['ימי מחלה', employee.sickDays, '', '', '', '', ''])
-    rows.push(['בתשלום על חשבון המערכת', employee.systemPaidDays || 0, '', '', '', '', ''])
+    rows.push(['ימי חג בתשלום', employee.closedPaidDays || 0, '', '', '', '', ''])
+    if (employee.payType !== 'monthly') rows.push(['תשלום ימי חג (₪)', employee.closedPay || 0, '', '', '', '', ''])
     if ((employee.absences || []).length > 0) {
       rows.push([])
       rows.push(['היעדרויות', '', '', '', '', '', ''])
@@ -1568,7 +1569,7 @@ ${clone.outerHTML}
                       <div><span>ימי עבודה</span><strong>{employee.daysWorked}</strong></div>
                       <div><span>ימי חופשה</span><strong>{employee.vacationDays}</strong></div>
                       <div><span>ימי מחלה</span><strong>{employee.sickDays}</strong></div>
-                      <div><span>בתשלום על חשבון המערכת</span><strong>{employee.systemPaidDays || 0}</strong></div>
+                      <div><span>ימי חג בתשלום</span><strong>{employee.closedPaidDays || 0}</strong></div>
                     </div>
                     <div className="summary-balances">
                       <span>יתרת חופשה (סוף החודש): <strong>{formatBalanceDays(employee.vacationBalance)} ימים</strong></span>
@@ -2220,7 +2221,7 @@ ${clone.outerHTML}
                       </div>
                       <div><span>ימי חופשה</span><strong>{employee.vacationDays}</strong></div>
                       <div><span>ימי מחלה</span><strong>{employee.sickDays}</strong></div>
-                      <div><span>בתשלום על חשבון המערכת</span><strong>{employee.systemPaidDays || 0}</strong></div>
+                      <div><span>ימי חג בתשלום</span><strong>{employee.closedPaidDays || 0}</strong></div>
                     </div>
                     <button
                       type="button"
@@ -2334,6 +2335,13 @@ ${clone.outerHTML}
                     : 'שכר חודשי קבוע'}
                 </strong>
               </div>
+              <div><span>ימי חג בתשלום</span><strong>{payslip.closedPaidDays || 0}</strong></div>
+              {payslip.payType !== 'monthly' && (payslip.closedPay || 0) > 0 && (
+                <div>
+                  <span>תשלום ימי חג (שכר יומי ממוצע)</span>
+                  <strong>{ils.format(payslip.closedPay)}</strong>
+                </div>
+              )}
               <div><span>סכום חייב במס הכנסה</span><strong>{ils.format(payslip.deductions.taxableForIncomeTax)}</strong></div>
               <div><span>סכום חייב בביטוח לאומי</span><strong>{ils.format(payslip.deductions.taxableForNationalInsurance)}</strong></div>
               <div><span>סכום חייב בפנסיה</span><strong>{ils.format(payslip.deductions.taxableForPension)}</strong></div>
