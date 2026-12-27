@@ -3922,6 +3922,152 @@ input[type="month"] {
 
 .confirm-done strong { font-size: 15px; }
 
+/* כרטיס אישור לחיץ — לחיצה פותחת את פופאפ האישור. */
+.confirm-card-clickable { cursor: pointer; }
+
+.confirm-card-clickable:focus-visible {
+  outline: 2px solid #1e815c;
+  outline-offset: 2px;
+}
+
+.confirm-open-hint {
+  display: block;
+  margin-top: 4px;
+  color: #1e815c;
+  font-size: 14px;
+  font-weight: 800;
+  text-align: center;
+}
+
+/* פופאפ אישור חודשי — נפתח בלחיצה על כרטיס האישור. אחרי
+   האישור הפופאפ נשאר פתוח ומציג אישור ברור עם כפתור סגירה. */
+.confirm-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  background: rgba(35, 35, 35, .36);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.confirm-modal {
+  position: relative;
+  width: min(100%, 480px);
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  padding: 21px 16px 16px;
+  border-radius: 27px;
+  background: #fffaf5;
+  box-shadow: 0 25px 65px rgba(0, 0, 0, .2);
+}
+
+.confirm-modal-close {
+  position: absolute;
+  top: 9px;
+  left: 10px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: #6e6a66;
+  font-size: 34px;
+  font-weight: 300;
+}
+
+.confirm-modal h2 {
+  margin: 0 0 14px;
+  color: #17243d;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.confirm-modal p {
+  margin: 0 0 12px;
+  color: #4a5a6c;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.confirm-modal .confirm-stats { margin-bottom: 12px; }
+
+.confirm-modal-close-button {
+  width: 100%;
+  min-height: 50px;
+  margin-top: 12px;
+  border: 1.5px solid #d7dce2;
+  border-radius: 16px;
+  background: #fff;
+  color: #26344c;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+/* רשימת ימים בפופאפ האישור — שורה לכל יום, קריאה בטלפון
+   (לא טבלה צפופה). הסכומים מאותה נוסחה כמו התלוש. */
+.confirm-day-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.confirm-day-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f7f5f2;
+  font-size: 14px;
+}
+
+.confirm-day-date {
+  flex: 0 0 auto;
+  color: #26344c;
+  font-weight: 800;
+}
+
+.confirm-day-times {
+  flex: 1;
+  color: #4a5a6c;
+  text-align: center;
+}
+
+.confirm-day-marked {
+  flex: 1;
+  color: #1e815c;
+  font-weight: 700;
+  text-align: center;
+}
+
+.confirm-day-total {
+  flex: 0 0 auto;
+  color: #173456;
+}
+
+.confirm-day-total-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #e2f6ea;
+  color: #1e815c;
+  font-size: 14px;
+}
+
+.confirm-day-total-row strong { font-size: 15px; }
+
 .summary-confirmation {
   margin-bottom: 10px;
   padding: 9px 12px;
@@ -3948,18 +4094,20 @@ input[type="month"] {
   line-height: 1.5;
 }
 
-/* פתיחת נעילה של חודש שאושר — מנהל בלבד, בפרטי העובדת בסיכום. */
+/* פתיחת נעילה של חודש שאושר — מנהל בלבד, בפרטי העובדת בסיכום.
+   כפתור בולט: רקע מלא, גדול, כדי שיהיה קל למצוא אותו. */
 .unlock-button {
   width: 100%;
-  min-height: 44px;
+  min-height: 52px;
   margin-bottom: 10px;
-  border: 1.5px solid #d9a441;
-  border-radius: 14px;
-  background: #fff8ea;
-  color: #8a5a00;
+  border: 0;
+  border-radius: 16px;
+  background: #f5b942;
+  color: #4a3200;
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 800;
+  box-shadow: 0 6px 16px rgba(245, 185, 66, .4);
 }
 
 .unlock-button:disabled { opacity: .6; }
@@ -3984,15 +4132,33 @@ input[type="month"] {
 
 .audit-filters {
   display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 12px;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 4px;
 }
 
-.audit-filters select,
-.audit-filters input[type="month"] {
+.audit-filter-field {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.audit-filter-field > span {
+  color: #26344c;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.audit-filter-field > small {
+  color: #77716b;
+  font-size: 12px;
+}
+
+.audit-filter-field select,
+.audit-month-input input[type="month"] {
+  width: 100%;
   min-height: 44px;
   padding: 0 10px;
   border: 1.5px solid #d7dce2;
@@ -4001,6 +4167,72 @@ input[type="month"] {
   color: #26344c;
   font: inherit;
   font-size: 14px;
+}
+
+.audit-month-input {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.audit-month-input input[type="month"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.audit-count {
+  margin: 8px 0;
+  color: #77716b;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* רצועת אישורי חודשים בסיכום — הסטטוס ברשימה מתייחס תמיד
+   לחודש שנבחר; לחיצה על חודש עוברת אליו. */
+.confirm-overview { margin: 4px 0 12px; }
+
+.confirm-overview-label {
+  margin-bottom: 6px;
+  color: #77716b;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.confirm-overview-chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.confirm-month-chip {
+  flex: 0 0 auto;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1.5px solid #d7dce2;
+  border-radius: 14px;
+  background: #fff;
+  color: #26344c;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.35;
+}
+
+.confirm-month-chip small {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.confirm-month-chip .chip-pending { color: #b25e09; }
+
+.confirm-month-chip .chip-done { color: #1e815c; }
+
+.confirm-month-chip.active {
+  border-color: #1e815c;
+  background: #e2f6ea;
 }
 
 .audit-clear {
