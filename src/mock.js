@@ -47,7 +47,7 @@
 // לפני הפקת תלוש רשמי. תאריכי תחילת העבודה של עובדות הדמו הם
 // placeholders ויש לעדכן אותם בלשונית "עובדות".
 
-import { buildPayslip, computeBalances, computeDeductions, SYSTEM_PAID_TYPE } from './payroll.js'
+import { buildPayslip, computeBalances, computeDeductions } from './payroll.js'
 
 export const MOCK_DB_KEY = 'gan_mock_db_v1'
 
@@ -564,14 +564,15 @@ function loadDb() {
           .filter(Boolean)
         if (!Array.isArray(parsed.confirmations)) parsed.confirmations = []
         if (!Array.isArray(parsed.auditLog)) parsed.auditLog = []
-        // מיגרציה: סוג ההיעדרות השלישי שונה שמו מ"היעדרות" (או
-        // "אחר") ל"בתשלום על חשבון המערכת" — רשומות ישנות
-        // עוברות לשם החדש, כדי שהספירה והתצוגה יהיו אחידות.
-        for (const absence of parsed.absences || []) {
-          if (absence.type === 'היעדרות' || absence.type === 'אחר') {
-            absence.type = SYSTEM_PAID_TYPE
-          }
-        }
+        // מיגרציה: סוג ההיעדרות "בתשלום על חשבון המערכת" (ושמותיו
+        // הישנים "היעדרות"/"אחר") בוטל — אין דבר כזה; יום חג הוא
+        // יום סגור בלוח השנה, לא סוג היעדרות. רשומות ישנות מסוג
+        // זה מוסרות, כדי שלא יישאר סוג לא קיים בנתונים.
+        parsed.absences = (parsed.absences || []).filter((absence) => (
+          absence?.type !== 'בתשלום על חשבון המערכת' &&
+          absence?.type !== 'היעדרות' &&
+          absence?.type !== 'אחר'
+        ))
         // מיגרציה: רשומות הדמו של נובמבר 2026 לאנה (1–5.11, 07:45–16:45)
         // נוספו ל-seedDb מאוחר — מסדי נתונים קיימים לא קיבלו אותן, ולכן
         // כרטיס אישור החודש לא הופיע בהם (הסיכום הראה 0 ימי עבודה).
@@ -1635,7 +1636,8 @@ function getTodayOverview(db, params) {
   }
 }
 
-// חישוב חודשי לעובדת אחת: ימים, שעות, היעדרויות ושכר ברוטו.
+// חישוב חודשי לעובדת אחת: ימים, שעות, היעדרויות, ימי חג בתשלום
+// ושכר ברוטו.
 function computeMonth(db, employee, month) {
   const records = db.attendance.filter(
     (item) =>
@@ -1653,20 +1655,51 @@ function computeMonth(db, employee, month) {
   const totalHours = Math.round((minutes / 60) * 100) / 100
   let vacationDays = 0
   let sickDays = 0
-  let systemPaidDays = 0
   for (const absence of db.absences.filter((item) => item.employeeId === employee.id)) {
     for (const key of daysInclusiveKeys(absence.from, absence.to)) {
       if (key.slice(0, 7) === month) {
         if (absence.type === 'חופשה') vacationDays += 1
         else if (absence.type === 'מחלה') sickDays += 1
-        else if (absence.type === SYSTEM_PAID_TYPE) systemPaidDays += 1
       }
     }
   }
+  // ימים סגורים (חגים) בחודש — בתשלום, חוץ משבת שאינה משולמת.
+  // התשלום נגזר מרשימת הימים הסגורים בלוח השנה, לא מרשומת
+  // היעדרות. חודשית: המשכורת ממשיכה כרגיל (אין תוספת). שעתית:
+  // שכר יומי ממוצע ב־3 החודשים האחרונים (סך שכר / ימים שעבדה)
+  // לכל יום סגור.
+  const closedKeys = new Set()
+  for (const item of Array.isArray(db.closedDays) ? db.closedDays : []) {
+    for (const key of daysInclusiveKeys(item.from || item.date, item.to || item.date)) {
+      if (key.slice(0, 7) === month && !isSaturdayKey(key)) closedKeys.add(key)
+    }
+  }
+  const closedPaidDays = closedKeys.size
+  let closedPay = 0
+  if (employee.payType !== 'monthly' && closedPaidDays > 0) {
+    const rate = employee.hourlyRate || 0
+    const prevMonths = [1, 2, 3].map((n) => {
+      const d = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 - n, 1)
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+    })
+    let prevMinutes = 0
+    const prevDays = new Set()
+    for (const record of db.attendance.filter((item) => item.employeeId === employee.id)) {
+      if (!prevMonths.includes(String(record.date).slice(0, 7))) continue
+      prevDays.add(record.date)
+      const start = parseTime(record.start)
+      const end = parseTime(record.end)
+      const direct = start != null && end != null ? end - start : parseTime(record.total)
+      if (Number.isFinite(direct) && direct >= 0) prevMinutes += direct
+    }
+    const avgDailyWage = prevDays.size > 0 ? ((prevMinutes / 60) * rate) / prevDays.size : 0
+    closedPay = Math.round(closedPaidDays * avgDailyWage * 100) / 100
+  }
+  const hoursPay = Math.round(totalHours * (employee.hourlyRate || 0) * 100) / 100
   const pay =
     employee.payType === 'monthly'
       ? employee.monthlySalary || 0
-      : Math.round(totalHours * (employee.hourlyRate || 0) * 100) / 100
+      : Math.round((hoursPay + closedPay) * 100) / 100
   return {
     employeeId: employee.id,
     name: employee.name,
@@ -1678,7 +1711,8 @@ function computeMonth(db, employee, month) {
     totalHours,
     vacationDays,
     sickDays,
-    systemPaidDays,
+    closedPaidDays,
+    closedPay,
     pay,
   }
 }
