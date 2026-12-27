@@ -401,7 +401,7 @@ export default function ManagerHome({ session, onLogout }) {
   async function loadToday() {
     // מצב טעינה רק כשאין עדיין נתונים — רענון משאיר את התוכן
     // הקיים במקום ולא מאפס את הגלילה.
-    if (!overview.length && !overviewDate) setLoading(true)
+    if (!overview?.length && !overviewDate) setLoading(true)
     try {
       const result = await api('getTodayOverview', { session: session.session })
       setOverview(result.overview || [])
