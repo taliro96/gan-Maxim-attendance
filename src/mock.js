@@ -123,6 +123,24 @@ function usedDaysByType(db, employeeId, type) {
   return keys.size
 }
 
+// פילוג ימי היעדרות מסוג נתון לפי חודש ({ 'YYYY-MM': ימים }) —
+// לסימולציית יתרת החופשה חודש־אחר־חודש (התקרה עוצרת את
+// הצבירה, וניצול בחודש מסוים מוריד את היתרה של אותו חודש).
+function usedDaysByMonth(db, employeeId, type) {
+  const keys = new Set()
+  for (const absence of db.absences.filter(
+    (item) => item.employeeId === employeeId && item.type === type,
+  )) {
+    for (const key of daysInclusiveKeys(absence.from, absence.to)) keys.add(key)
+  }
+  const byMonth = {}
+  for (const key of keys) {
+    const month = String(key).slice(0, 7)
+    byMonth[month] = (byMonth[month] || 0) + 1
+  }
+  return byMonth
+}
+
 // ימי עבודה שבועיים רגילים של עובדת — לצבירה יחסית של עובדת
 // חלקית (שעתית). קודם מהמשמרות המתוכננות: השבוע האחרון שיש בו
 // משמרות עבורה, מספר ימי השבוע השונים בו. אם אין משמרות בכלל —
@@ -193,6 +211,7 @@ function balancesFor(db, employee, asOf = new Date()) {
     startDate: employee.startDate || '',
     vacationUsed: usedDaysByType(db, employee.id, 'חופשה'),
     sickUsed: usedDaysByType(db, employee.id, 'מחלה'),
+    vacationUsedByMonth: usedDaysByMonth(db, employee.id, 'חופשה'),
     weeklyWorkdays: weekly.days,
     weeklyWorkdaysSource: weekly.source,
     isPartTime: employee.payType !== 'monthly',
@@ -444,12 +463,71 @@ function seedDb() {
     // ימים סגורים שהמנהל מגדיר — מתחיל ריק, המנהל ממלא.
     closedDays: [],
     // אישורי שעות חודשיים: { employeeId, month: 'YYYY-MM', confirmedAt: ISO }.
-    confirmations: [],
+    // דמו: אנה אישרה את נובמבר 2026 — כדי שמצב "אושר וננעל"
+    // יהיה גלוי בצד המנהל ובכרטיס האישור שלה.
+    confirmations: [
+      { employeeId: '1', month: '2026-11', confirmedAt: '2026-12-01T07:14:00.000Z' },
+    ],
     // יומן שינויים (audit log): { id, at: ISO, employeeId, employeeName,
     // actorName, actorRole: 'staff' | 'manager', kind, summary, date }.
     // כל שינוי בדיווחי נוכחות/היעדרות, אישור חודש ופתיחת נעילה נרשם כאן.
-    auditLog: [],
+    // דמו: כמה רשומות מציאותיות, כדי שהמסך לא יהיה ריק בהתחלה.
+    auditLog: demoAuditLog(),
   }
+}
+
+// רשומות דמו ליומן השינויים — כדי שהמסך לא יהיה ריק לפני
+// שנעשו שינויים אמיתיים. תאריכים ושעות אמיתיים (שעון ישראל:
+// הזמנים נשמרים ב-UTC, למשל 07:14Z = 09:14 בישראל).
+// פתיחת הנעילה היא על נובמבר (אלה) — דצמבר עוד לא הסתיים,
+// ולכן אי אפשר לאשר או לפתוח אותו עדיין.
+function demoAuditLog() {
+  return [
+    {
+      id: 'demo-audit-confirm-nov',
+      at: '2026-12-01T07:14:00.000Z',
+      employeeId: '1',
+      employeeName: 'אנה',
+      actorName: 'אנה',
+      actorRole: 'staff',
+      kind: 'confirm',
+      summary: 'אישרה את חודש נובמבר 2026',
+      date: '2026-11',
+    },
+    {
+      id: 'demo-audit-unlock-nov',
+      at: '2026-12-20T09:03:00.000Z',
+      employeeId: '4',
+      employeeName: 'אלה',
+      actorName: 'אלכס',
+      actorRole: 'manager',
+      kind: 'unlock',
+      summary: 'נפתחה נעילת נובמבר 2026',
+      date: '2026-11',
+    },
+    {
+      id: 'demo-audit-hours-dec',
+      at: '2026-12-14T14:40:00.000Z',
+      employeeId: '2',
+      employeeName: 'מרינה דלרזון',
+      actorName: 'מרינה דלרזון',
+      actorRole: 'staff',
+      kind: 'update',
+      summary: 'עדכנה שעות 14.12',
+      date: '2026-12-14',
+    },
+    {
+      id: 'demo-audit-sick-dec',
+      at: '2026-12-10T06:05:00.000Z',
+      employeeId: '4',
+      employeeName: 'אלה',
+      actorName: 'אלה',
+      actorRole: 'staff',
+      kind: 'absence',
+      summary: 'דיווחה מחלה 10.12',
+      date: '2026-12-10',
+    },
+  ]
 }
 
 let memoryDb = null
@@ -510,6 +588,17 @@ function loadDb() {
               note: '',
             })
           }
+        }
+        // מיגרציה: אישור דמו — אנה אישרה את נובמבר 2026, ורשומות
+        // דמו ליומן השינויים — רק כשהיומן ריק (כדי שמצב "אושר
+        // וננעל" והיומן יהיו גלויים גם במסדי נתונים קיימים).
+        // הקשירה ליומן ריק מונעת הוספה מחדש אחרי פעולה אמיתית
+        // (למשל: מנהל שפתח נעילה לא יראה את האישור חוזר).
+        if ((parsed.auditLog || []).length === 0) {
+          if (!parsed.confirmations.some((item) => item.employeeId === '1' && item.month === '2026-11')) {
+            parsed.confirmations.push({ employeeId: '1', month: '2026-11', confirmedAt: '2026-12-01T07:14:00.000Z' })
+          }
+          parsed.auditLog = demoAuditLog()
         }
         for (const employee of parsed.employees) {
           if (employee.idNumber == null) employee.idNumber = ''
@@ -1170,6 +1259,15 @@ function formatRangeShort(from, to) {
   return `${formatDateShort(from)}–${formatDateShort(to)}`
 }
 
+// שם חודש קריא בעברית: '2026-11' ← 'נובמבר 2026'.
+function formatMonthHe(monthKey) {
+  const [year, month] = String(monthKey || '').split('-').map(Number)
+  if (!year || !month) return String(monthKey || '')
+  return new Intl.DateTimeFormat('he-IL', { month: 'long', year: 'numeric' }).format(
+    new Date(year, month - 1, 1),
+  )
+}
+
 // חודשים סגורים שיש בהם דיווחים, עם מצב האישור של העובדת המחוברת.
 function getMyConfirmations(db, params) {
   const session = findSession(db, params.session)
@@ -1225,7 +1323,7 @@ function confirmMonth(db, params) {
     actorName: actorNameFor(db, session),
     actorRole: session.role,
     kind: 'confirm',
-    summary: `אושר חודש ${month}`,
+    summary: `אישרה את חודש ${formatMonthHe(month)}`,
     date: month,
   })
   saveDb(db)
@@ -1251,7 +1349,7 @@ function unlockMonth(db, params) {
     actorName: actorNameFor(db, session),
     actorRole: 'manager',
     kind: 'unlock',
-    summary: `נפתחה נעילת ${month}`,
+    summary: `נפתחה נעילת ${formatMonthHe(month)}`,
     date: month,
   })
   saveDb(db)
@@ -1290,6 +1388,36 @@ function getConfirmations(db, params) {
       }
     })
   return { month, confirmations }
+}
+
+// סקירת אישורים לחודשים סגורים — מנהל בלבד. לכל חודש סגור שיש
+// בו דיווחים או אישורים: כמה עובדות אישרו מתוך כמה פעילות.
+// מאפשר למנהל לראות בקלות איזה חודש אושר, ולעבור אליו.
+function getConfirmationOverview(db, params) {
+  requireManager(db, params)
+  const current = currentMonthKey()
+  const months = new Set()
+  for (const record of db.attendance || []) {
+    if (record.date) months.add(String(record.date).slice(0, 7))
+  }
+  for (const absence of db.absences || []) {
+    if (!absence.employeeId) continue
+    for (const key of daysInclusiveKeys(absence.from, absence.to)) months.add(key.slice(0, 7))
+  }
+  for (const item of db.confirmations || []) months.add(String(item.month || ''))
+  const total = (db.employees || []).filter((item) => item.active).length
+  return {
+    months: [...months]
+      .filter((month) => /^\d{4}-\d{2}$/.test(month) && month < current)
+      .sort()
+      .reverse()
+      .slice(0, 6)
+      .map((month) => ({
+        month,
+        confirmed: (db.confirmations || []).filter((item) => item.month === month).length,
+        total,
+      })),
+  }
 }
 
 function getRoster(db, params) {
@@ -2002,6 +2130,8 @@ export async function mockApi(action, params = {}) {
       return { ok: true, ...getAuditLog(db, params) }
     case 'getConfirmations':
       return { ok: true, ...getConfirmations(db, params) }
+    case 'getConfirmationOverview':
+      return { ok: true, ...getConfirmationOverview(db, params) }
     case 'getPayroll':
       return { ok: true, ...getPayroll(db, params) }
     case 'getEmployeeSummary':
