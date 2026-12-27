@@ -5,6 +5,9 @@
 // הבחירה נשמרת ב-localStorage (gan_lang) ונטענת בכל כניסה.
 
 import { createContext, useContext } from 'react'
+import { SYSTEM_PAID_TYPE } from './payroll.js'
+
+export { SYSTEM_PAID_TYPE }
 
 export const LANG_KEY = 'gan_lang'
 
@@ -106,7 +109,7 @@ export const translations = {
     absenceTypeLabel: 'סוג היעדרות',
     vacation: 'חופשה',
     sick: 'מחלה',
-    other: 'אחר',
+    systemPaid: 'בתשלום על חשבון המערכת',
     absence: 'היעדרות',
     attendance: 'נוכחות',
     cancel: 'ביטול',
@@ -337,7 +340,7 @@ export const translations = {
     absenceTypeLabel: 'Тип отсутствия',
     vacation: 'Отпуск',
     sick: 'Болезнь',
-    other: 'Другое',
+    systemPaid: 'Оплачиваемый день (за счёт системы)',
     absence: 'Отсутствие',
     attendance: 'Присутствие',
     cancel: 'Отмена',
@@ -560,11 +563,15 @@ export function fmtShortDate(iso, lang) {
   return lang === 'ru' ? `${match[3]}.${match[2]}.${match[1]}` : `${match[3]}/${match[2]}/${match[1]}`
 }
 
-// תווית תצוגה לסוג היעדרות כפי שהוא נשמר בנתונים ('מחלה'/'חופשה').
+// תווית תצוגה לסוג היעדרות כפי שהוא נשמר בנתונים
+// ('מחלה'/'חופשה'/'בתשלום על חשבון המערכת').
 // הערך עצמו נשאר בעברית בנתונים — רק התצוגה מתורגמת.
+// ערכים ישנים ('היעדרות', 'אחר') מוצגים כתשלום על חשבון
+// המערכת — זה אותו סוג, בשמו הישן.
 export function absenceTypeLabel(value, t) {
   if (value === 'מחלה') return t('sick')
   if (value === 'חופשה') return t('vacation')
+  if (value === SYSTEM_PAID_TYPE || value === 'היעדרות' || value === 'אחר') return t('systemPaid')
   return t('absence')
 }
 

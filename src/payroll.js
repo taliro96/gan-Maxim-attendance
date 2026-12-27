@@ -11,6 +11,12 @@ export const CREDIT_POINT_MONTHLY = 242
 export const NI_LOW_CEILING = 7703
 export const NI_HIGH_CEILING = 51910
 
+// סוגי היעדרות — בדיוק שלושה: חופשה, מחלה, ויום בתשלום על
+// חשבון המערכת (למשל יום חג) — יום בתשלום שלא מוריד מיתרת
+// חופשה/מחלה. אין סוג "לא בתשלום": יום בלי עבודה פשוט לא
+// משולם (אין שעות = אין תשלום). הערך נשמר בעברית בנתונים.
+export const SYSTEM_PAID_TYPE = 'בתשלום על חשבון המערכת'
+
 // מדרגות מס הכנסה חודשיות 2026 (בקירוב, לפי פרסומי רשות המסים).
 export const TAX_BRACKETS = [
   { upTo: 7010, rate: 0.1 },
@@ -139,7 +145,10 @@ export function computeEmployer({
 // שנה 11: 19; שנה 12 ואילך: 20 (מקסימום). הצבירה החודשית
 // = הזכאות השנתית / 12, לפי חודשי עבודה מלאים. עובדת חלקית
 // (שעתית): באופן יחסי לימי העבודה השבועיים הרגילים שלה
-// (ימי עבודה בשבוע / 5). אין תקרה לצבירת חופשה.
+// (ימי עבודה בשבוע / 5). יתרת פתיחה 0 לכולן — היתרות
+// נצברות לפי החוק מתאריך ההתחלה בלבד. יתרת החופשה מוגבלת
+// לזכאות השנתית (לא צוברים מעבר לשנה אחת); היתרה לעולם
+// לא שלילית.
 // מחלה: 1.5 ימים לחודש עבודה מלא, עד צבירה כוללת של 90
 // ימים. חודש חלקי או משרה חלקית — באופן יחסי: ימי העבודה
 // בפועל בחודש / 21⅔ × 1.5.
@@ -197,8 +206,9 @@ export function fullMonthsBetween(startDate, asOf = new Date()) {
 }
 
 // יתרת חופשה ומחלה מחושבת לעובדת, נכון לתאריך יעד — לפי החוק.
-// vacationUsed / sickUsed — סך ימי החופשה/מחלה שנוצלו עד כה
-// (מכל ההיעדרויות שנרשמו, לא רק מהחודש הנוכחי).
+// יתרת פתיחה 0 לכולן. vacationUsed / sickUsed — סך ימי
+// החופשה/מחלה שנוצלו עד כה (מכל ההיעדרויות שנרשמו, לא רק
+// מהחודש הנוכחי).
 // weeklyWorkdays — ימי העבודה השבועיים הרגילים (מהמשמרות
 // המתוכננות, או מימי עבודה בפועל); isPartTime — עובדת שעתית,
 // שהצבירה שלה יחסית לימי השבוע (מתוך 5). partialMonthWorkdays —
@@ -206,8 +216,6 @@ export function fullMonthsBetween(startDate, asOf = new Date()) {
 // מחלה יחסית); 0 כשהחודש כבר נספר כמלא.
 export function computeBalances({
   startDate = '',
-  vacationOpeningBalance = 0,
-  sickOpeningBalance = 0,
   vacationUsed = 0,
   sickUsed = 0,
   weeklyWorkdays = 5,
@@ -216,8 +224,6 @@ export function computeBalances({
   partialMonthWorkdays = 0,
   asOf = new Date(),
 } = {}) {
-  const openingVacation = Math.max(0, Number(vacationOpeningBalance) || 0)
-  const openingSick = Math.max(0, Number(sickOpeningBalance) || 0)
   const fullMonths = fullMonthsBetween(startDate, asOf)
   const annualEntitlement = annualVacationEntitlement(startDate, asOf)
   // עובדת חלקית: הצבירה יחסית לימי העבודה השבועיים הרגילים (מתוך 5).
@@ -225,11 +231,16 @@ export function computeBalances({
   const partTimeFactor = isPartTime ? weekDays / 5 : 1
   const vacationMonthlyRate = (annualEntitlement / 12) * partTimeFactor
   const vacationAccrued = round2(fullMonths * vacationMonthlyRate)
-  const vacationBalance = Math.max(0, round2(openingVacation + vacationAccrued - (Number(vacationUsed) || 0)))
+  // תקרה: יתרת החופשה מוגבלת לזכאות השנתית (לעובדת חלקית —
+  // הזכאות השנתית היחסית). אין מינוס: היתרה לא יורדת מתחת ל-0.
+  const vacationCap = round2(annualEntitlement * partTimeFactor)
+  const vacationBalance = Math.max(
+    0,
+    round2(Math.min(vacationAccrued - (Number(vacationUsed) || 0), vacationCap)),
+  )
   // מחלה: 1.5 ימים לחודש מלא (יחסי למשרה חלקית), ועוד החודש
   // החלקי הנוכחי — ימי עבודה בפועל בו / 21⅔ × 1.5, לכל היותר
-  // כמו חודש מלא. סך הצבירה (כולל יתרת פתיחה) עד 90 ימים
-  // (יתרת פתיחה קיימת שמעל 90 לא מופחתת).
+  // כמו חודש מלא. סך הצבירה עד 90 ימים.
   const sickMonthlyRate = SICK_DAYS_PER_MONTH * partTimeFactor
   const partialSickAccrual = round2(
     Math.min(
@@ -237,11 +248,11 @@ export function computeBalances({
       SICK_DAYS_PER_MONTH,
     ),
   )
-  const sickCap = Math.max(SICK_ACCRUAL_CAP, openingSick)
+  const sickCap = SICK_ACCRUAL_CAP
   const sickAccrued = round2(
-    Math.min(openingSick + fullMonths * sickMonthlyRate + partialSickAccrual, sickCap) - openingSick,
+    Math.min(fullMonths * sickMonthlyRate + partialSickAccrual, sickCap),
   )
-  const sickBalance = Math.max(0, round2(openingSick + sickAccrued - (Number(sickUsed) || 0)))
+  const sickBalance = Math.max(0, round2(sickAccrued - (Number(sickUsed) || 0)))
   return {
     fullMonths,
     annualVacationEntitlement: annualEntitlement,
@@ -250,8 +261,8 @@ export function computeBalances({
     partTimeFactor: round4(partTimeFactor),
     weeklyWorkdays: weekDays,
     weeklyWorkdaysSource,
-    vacationOpeningBalance: openingVacation,
-    sickOpeningBalance: openingSick,
+    vacationCap,
+    sickCap,
     vacationAccrued,
     sickAccrued,
     vacationUsed: Number(vacationUsed) || 0,

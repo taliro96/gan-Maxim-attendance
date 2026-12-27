@@ -252,8 +252,6 @@ function emptyEmployeeForm() {
     // בלי משמרות — שבוע מלא כברירת מחדל, עד שמתכננים משמרות.
     weeklyWorkdays: 5,
     weeklyWorkdaysSource: 'default',
-    vacationOpeningBalance: '',
-    sickOpeningBalance: '',
     vacationUsed: 0,
     sickUsed: 0,
   }
@@ -770,8 +768,6 @@ export default function ManagerHome({ session, onLogout }) {
       severancePct: employee.severancePct != null ? String(employee.severancePct) : '6',
       weeklyWorkdays: employee.weeklyWorkdays != null ? employee.weeklyWorkdays : 5,
       weeklyWorkdaysSource: employee.weeklyWorkdaysSource || 'default',
-      vacationOpeningBalance: employee.vacationOpeningBalance != null ? String(employee.vacationOpeningBalance) : '',
-      sickOpeningBalance: employee.sickOpeningBalance != null ? String(employee.sickOpeningBalance) : '',
       vacationUsed: employee.vacationUsed || 0,
       sickUsed: employee.sickUsed || 0,
     })
@@ -829,8 +825,6 @@ export default function ManagerHome({ session, onLogout }) {
         hishtalmutEmployeePct: Number(employeeForm.hishtalmutEmployeePct) || 2.5,
         hishtalmutEmployerPct: Number(employeeForm.hishtalmutEmployerPct) || 7.5,
         severancePct: Number(employeeForm.severancePct) || 0,
-        vacationOpeningBalance: employeeForm.vacationOpeningBalance === '' ? 0 : Number(employeeForm.vacationOpeningBalance),
-        sickOpeningBalance: employeeForm.sickOpeningBalance === '' ? 0 : Number(employeeForm.sickOpeningBalance),
       }
       if (employeeForm.id) {
         await api('updateEmployee', { ...payload, employeeId: employeeForm.id })
@@ -973,6 +967,7 @@ export default function ManagerHome({ session, onLogout }) {
     rows.push(['סה״כ שעות', excelDurationCell(employee.totalHours), '', '', '', '', ''])
     rows.push(['ימי חופשה', employee.vacationDays, '', '', '', '', ''])
     rows.push(['ימי מחלה', employee.sickDays, '', '', '', '', ''])
+    rows.push(['בתשלום על חשבון המערכת', employee.systemPaidDays || 0, '', '', '', '', ''])
     if ((employee.absences || []).length > 0) {
       rows.push([])
       rows.push(['היעדרויות', '', '', '', '', '', ''])
@@ -1509,6 +1504,7 @@ ${clone.outerHTML}
                       <div><span>ימי עבודה</span><strong>{employee.daysWorked}</strong></div>
                       <div><span>ימי חופשה</span><strong>{employee.vacationDays}</strong></div>
                       <div><span>ימי מחלה</span><strong>{employee.sickDays}</strong></div>
+                      <div><span>בתשלום על חשבון המערכת</span><strong>{employee.systemPaidDays || 0}</strong></div>
                     </div>
                     <div className="summary-balances">
                       <span>יתרת חופשה (סוף החודש): <strong>{formatBalanceDays(employee.vacationBalance)} ימים</strong></span>
@@ -1893,40 +1889,16 @@ ${clone.outerHTML}
                 </>
               )}
 
-              <div className="employee-form-row">
-                <label>
-                  יתרת פתיחה — חופשה (ימים)
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    value={employeeForm.vacationOpeningBalance}
-                    onChange={(event) => setEmployeeForm({ ...employeeForm, vacationOpeningBalance: event.target.value })}
-                    placeholder="0"
-                  />
-                </label>
-                <label>
-                  יתרת פתיחה — מחלה (ימים)
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    value={employeeForm.sickOpeningBalance}
-                    onChange={(event) => setEmployeeForm({ ...employeeForm, sickOpeningBalance: event.target.value })}
-                    placeholder="0"
-                  />
-                </label>
-              </div>
               {(() => {
                 // יתרות מחושבות — תצוגה בלבד, לפי הנתונים שבטופס.
                 // חופשה: זכאות שנתית לפי ותק חלקי 12 לחודש, יחסי
                 // לימי העבודה השבועיים של עובדת שעתית; מחלה 1.5
-                // ימים לחודש (יחסי) עד 90 ימים. מתעדכן לאחר
-                // השמירה אם משנים את תאריך ההתחלה או את סוג השכר.
+                // ימים לחודש (יחסי) עד 90 ימים. יתרת פתיחה 0
+                // לכולן; יתרת החופשה מוגבלת לזכאות השנתית.
+                // מתעדכן לאחר השמירה אם משנים את תאריך
+                // ההתחלה או את סוג השכר.
                 const preview = computeBalances({
                   startDate: parseDMY(employeeForm.startDateText) || '',
-                  vacationOpeningBalance: Number(employeeForm.vacationOpeningBalance) || 0,
-                  sickOpeningBalance: Number(employeeForm.sickOpeningBalance) || 0,
                   vacationUsed: employeeForm.vacationUsed || 0,
                   sickUsed: employeeForm.sickUsed || 0,
                   weeklyWorkdays: Number(employeeForm.weeklyWorkdays) || 5,
@@ -1939,7 +1911,7 @@ ${clone.outerHTML}
                     <div className="employee-balance-box">
                       <span>זכאות חופשה שנתית (לפי חוק, לפי ותק) — לקריאה בלבד:</span>
                       <strong>
-                        זכאות שנתית: {preview.annualVacationEntitlement} ימים
+                        זכאות שנתית: {formatBalanceDays(preview.vacationCap)} ימים
                         {' · '}
                         צבירה: {formatBalanceDays(preview.vacationMonthlyRate)} לחודש
                       </strong>
@@ -1952,6 +1924,7 @@ ${clone.outerHTML}
                           </>
                         )}
                       </small>
+                      <small>יתרת החופשה מוגבלת לזכאות השנתית — לא צוברים מעבר לשנה אחת.</small>
                     </div>
                     <div className="employee-balance-box">
                       <span>יתרה מחושבת (צבירה אוטומטית):</span>
@@ -2146,6 +2119,7 @@ ${clone.outerHTML}
                       </div>
                       <div><span>ימי חופשה</span><strong>{employee.vacationDays}</strong></div>
                       <div><span>ימי מחלה</span><strong>{employee.sickDays}</strong></div>
+                      <div><span>בתשלום על חשבון המערכת</span><strong>{employee.systemPaidDays || 0}</strong></div>
                     </div>
                     <button
                       type="button"

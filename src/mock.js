@@ -32,9 +32,10 @@
 // ב-payroll.js): חופשה — זכאות שנתית לפי ותק (12–20 ימים בשנה)
 // חלקי 12 לחודש, לפי חודשי עבודה מלאים, יחסי לימי העבודה
 // השבועיים של עובדת חלקית; מחלה — 1.5 ימים לחודש (יחסי למשרה
-// חלקית ולחודש חלקי) עד צבירה כוללת של 90 ימים. ימי חופשה/מחלה
-// שנוצלו מקוזזים. יתרת פתיחה נשמרת לכל עובדת, ויתרה ידנית ישנה
-// עוברת אליה. היתרות מוצגות מחושבות (בטופס, בסיכום ובתלוש).
+// חלקית ולחודש חלקי) עד צבירה כוללת של 90 ימים. יתרת פתיחה 0
+// לכולן. יתרת החופשה מוגבלת לזכאות השנתית, והיתרות לא יורדות
+// מתחת ל-0. ימי חופשה/מחלה שנוצלו מקוזזים. היתרות מוצגות
+// מחושבות (בטופס, בסיכום ובתלוש).
 //
 // למעבר ל-API האמיתי: ב-src/api.js לשנות את USE_MOCK ל-false
 // ולעדכן את API_URL לכתובת שרת ה-API. אין צורך לשנות את הקובץ הזה.
@@ -44,7 +45,7 @@
 // לפני הפקת תלוש רשמי. תאריכי תחילת העבודה של עובדות הדמו הם
 // placeholders ויש לעדכן אותם בלשונית "עובדות".
 
-import { buildPayslip, computeBalances, computeDeductions } from './payroll.js'
+import { buildPayslip, computeBalances, computeDeductions, SYSTEM_PAID_TYPE } from './payroll.js'
 
 export const MOCK_DB_KEY = 'gan_mock_db_v1'
 
@@ -97,18 +98,14 @@ function employeeDefaults(employee) {
   if (employee.hishtalmutEmployeePct == null) employee.hishtalmutEmployeePct = 2.5
   if (employee.hishtalmutEmployerPct == null) employee.hishtalmutEmployerPct = 7.5
   if (employee.severancePct == null) employee.severancePct = 6
-  // צבירת חופשה/מחלה אוטומטית לפי החוק: יתרת פתיחה + צבירה
-  // לפי חודשי עבודה מלאים − ימים שנוצלו. יתרה ידנית ישנה
-  // (vacationBalance / sickBalance) עוברת ליתרת הפתיחה, כדי
-  // ששום נתון לא יאבד. השדה הידני הישן vacationAccrualPerMonth
-  // (ימי חופשה בחודש) הוסר — הצבירה מחושבת מהחוק, ונמחק מהנתונים.
+  // צבירת חופשה/מחלה אוטומטית לפי החוק: צבירה לפי חודשי
+  // עבודה מלאים − ימים שנוצלו. יתרת פתיחה 0 לכולן — ערכים
+  // ישנים שנשמרו מאופסים כאן. השדה הידני הישן
+  // vacationAccrualPerMonth (ימי חופשה בחודש) הוסר —
+  // הצבירה מחושבת מהחוק, ונמחק מהנתונים.
   delete employee.vacationAccrualPerMonth
-  if (employee.vacationOpeningBalance == null) {
-    employee.vacationOpeningBalance = employee.vacationBalance ?? 0
-  }
-  if (employee.sickOpeningBalance == null) {
-    employee.sickOpeningBalance = employee.sickBalance ?? 0
-  }
+  employee.vacationOpeningBalance = 0
+  employee.sickOpeningBalance = 0
   if (employee.vacationBalance == null) employee.vacationBalance = null
   if (employee.sickBalance == null) employee.sickBalance = null
   return employee
@@ -194,8 +191,6 @@ function balancesFor(db, employee, asOf = new Date()) {
   const weekly = weeklyWorkdaysFor(db, employee.id, asOf)
   return computeBalances({
     startDate: employee.startDate || '',
-    vacationOpeningBalance: employee.vacationOpeningBalance ?? employee.vacationBalance ?? 0,
-    sickOpeningBalance: employee.sickOpeningBalance ?? employee.sickBalance ?? 0,
     vacationUsed: usedDaysByType(db, employee.id, 'חופשה'),
     sickUsed: usedDaysByType(db, employee.id, 'מחלה'),
     weeklyWorkdays: weekly.days,
@@ -489,6 +484,14 @@ function loadDb() {
           .filter(Boolean)
         if (!Array.isArray(parsed.confirmations)) parsed.confirmations = []
         if (!Array.isArray(parsed.auditLog)) parsed.auditLog = []
+        // מיגרציה: סוג ההיעדרות השלישי שונה שמו מ"היעדרות" (או
+        // "אחר") ל"בתשלום על חשבון המערכת" — רשומות ישנות
+        // עוברות לשם החדש, כדי שהספירה והתצוגה יהיו אחידות.
+        for (const absence of parsed.absences || []) {
+          if (absence.type === 'היעדרות' || absence.type === 'אחר') {
+            absence.type = SYSTEM_PAID_TYPE
+          }
+        }
         // מיגרציה: רשומות הדמו של נובמבר 2026 לאנה (1–5.11, 07:45–16:30)
         // נוספו ל-seedDb מאוחר — מסדי נתונים קיימים לא קיבלו אותן, ולכן
         // כרטיס אישור החודש לא הופיע בהם (הסיכום הראה 0 ימי עבודה).
@@ -1484,11 +1487,13 @@ function computeMonth(db, employee, month) {
   const totalHours = Math.round((minutes / 60) * 100) / 100
   let vacationDays = 0
   let sickDays = 0
+  let systemPaidDays = 0
   for (const absence of db.absences.filter((item) => item.employeeId === employee.id)) {
     for (const key of daysInclusiveKeys(absence.from, absence.to)) {
       if (key.slice(0, 7) === month) {
         if (absence.type === 'חופשה') vacationDays += 1
         else if (absence.type === 'מחלה') sickDays += 1
+        else if (absence.type === SYSTEM_PAID_TYPE) systemPaidDays += 1
       }
     }
   }
@@ -1507,6 +1512,7 @@ function computeMonth(db, employee, month) {
     totalHours,
     vacationDays,
     sickDays,
+    systemPaidDays,
     pay,
   }
 }
@@ -1593,8 +1599,6 @@ function publicEmployee(employee, db = null) {
     ? balancesFor(db, employee, new Date())
     : computeBalances({
         startDate: employee.startDate || '',
-        vacationOpeningBalance: employee.vacationOpeningBalance ?? employee.vacationBalance ?? 0,
-        sickOpeningBalance: employee.sickOpeningBalance ?? employee.sickBalance ?? 0,
         isPartTime: employee.payType !== 'monthly',
       })
   return {
@@ -1620,8 +1624,7 @@ function publicEmployee(employee, db = null) {
     sickMonthlyRate: balances.sickMonthlyRate ?? 1.5,
     weeklyWorkdays: balances.weeklyWorkdays ?? 5,
     weeklyWorkdaysSource: balances.weeklyWorkdaysSource || 'default',
-    vacationOpeningBalance: employee.vacationOpeningBalance ?? employee.vacationBalance ?? 0,
-    sickOpeningBalance: employee.sickOpeningBalance ?? employee.sickBalance ?? 0,
+    vacationCap: balances.vacationCap ?? 12,
     vacationBalance: balances.vacationBalance,
     sickBalance: balances.sickBalance,
     vacationUsed: balances.vacationUsed ?? 0,
@@ -1658,17 +1661,9 @@ function readEmployeeExtras(params) {
   }
   // יתרות פתיחה — הבסיס שממנו הצבירה האוטומטית ממשיכה.
   // (יתרה ידנית ישנה, אם נשלחה, נחשבת כיתרת פתיחה.)
-  // שדה "ימי חופשה בחודש" הידני הוסר — הצבירה מחושבת מהחוק.
-  if (params.vacationOpeningBalance !== undefined || params.vacationBalance !== undefined) {
-    const raw = params.vacationOpeningBalance !== undefined ? params.vacationOpeningBalance : params.vacationBalance
-    const value = raw === '' || raw == null ? 0 : Number(raw)
-    extras.vacationOpeningBalance = Number.isFinite(value) && value >= 0 ? value : 0
-  }
-  if (params.sickOpeningBalance !== undefined || params.sickBalance !== undefined) {
-    const raw = params.sickOpeningBalance !== undefined ? params.sickOpeningBalance : params.sickBalance
-    const value = raw === '' || raw == null ? 0 : Number(raw)
-    extras.sickOpeningBalance = Number.isFinite(value) && value >= 0 ? value : 0
-  }
+  // יתרת פתיחה 0 לכולן — שדות יתרת פתיחה שנשלחו מתעלמים
+  // (הטופס כבר לא מציג אותם). שדה "ימי חופשה בחודש" הידני
+  // הוסר — הצבירה מחושבת מהחוק.
   return extras
 }
 

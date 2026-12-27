@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import BrandHeader from './BrandHeader'
-import { useLang, absenceTypeLabel, countWord, fmtMonthYear, fmtShortDate } from '../i18n'
+import { useLang, absenceTypeLabel, countWord, fmtMonthYear, fmtShortDate, SYSTEM_PAID_TYPE } from '../i18n'
 
 const PAGE_SIZE = 8
 
@@ -385,7 +385,7 @@ export default function History({ session, onBack, onMenu }) {
                     >
                       <option value="חופשה">{t('vacation')}</option>
                       <option value="מחלה">{t('sick')}</option>
-                      <option value="היעדרות">{t('absence')}</option>
+                      <option value={SYSTEM_PAID_TYPE}>{t('systemPaid')}</option>
                     </select>
                   </label>
                 </>
