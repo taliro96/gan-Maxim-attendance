@@ -1254,12 +1254,13 @@ button:disabled {
   color: #a8a49e;
 }
 
-/* יום סגור — ענבר חם עם פסים אלכסוניים: שונה לגמרי מהכחול של מחלה,
-   מהאפור של שבת, וגם מהטבעת הכתומה החלולה של "ללא דיווח" (כאן כל
+/* יום סגור — גווני סגול עם פסים אלכסוניים: פסים כהים יותר מהלבנדר
+   האחיד של חופשה (שם אין פסים ויש סמל ☂), שונה מהכחול של מחלה,
+   מהאפור של שבת, ומהטבעת הכתומה החלולה של "ללא דיווח" (כאן כל
    התא מלא בפסים, לא רק טבעת). */
 .calendar-day.closed {
-  background: repeating-linear-gradient(45deg, #fdf0d3 0 6px, #f9dfa5 6px 12px);
-  color: #8a5a12;
+  background: repeating-linear-gradient(45deg, #e3d9fa 0 6px, #cdbcf3 6px 12px);
+  color: #5b21b6;
 }
 
 .calendar-day-saturday,
@@ -1282,7 +1283,7 @@ button:disabled {
   color: #a8a49e;
 }
 
-.calendar-day-closed { color: #8a5a12; }
+.calendar-day-closed { color: #5b21b6; }
 
 .saturday-note {
   margin: -6px 0 14px;
@@ -1341,8 +1342,8 @@ button:disabled {
 }
 .legend-swatch.saturday { background: #d8d4ce; }
 .legend-swatch.closed {
-  background: repeating-linear-gradient(45deg, #fdf0d3 0 3px, #f9dfa5 3px 6px);
-  border: 1px solid #e0aa3e;
+  background: repeating-linear-gradient(45deg, #e3d9fa 0 3px, #cdbcf3 3px 6px);
+  border: 1px solid #8b5cf6;
 }
 
 .calendar-loading {
