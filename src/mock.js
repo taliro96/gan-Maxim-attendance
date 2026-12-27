@@ -2114,19 +2114,39 @@ function addClosedDay(db, params) {
     throw new Error('INVALID_CLOSED_DAY')
   }
   const days = Array.isArray(db.closedDays) ? db.closedDays : []
-  // חפיפה עם טווח קיים נדחית — לא ממזגים אוטומטית, כדי שהרשימה
-  // תישאר בדיוק מה שהמנהל הגדיר.
-  const overlaps = days.some((item) => {
+  // חפיפה או סמיכות עם טווח קיים מתמזגת לטווח אחד — כדי שהמנהל
+  // לא ייצור כפילויות בטעות כשהוא מגדיר טווח שחופף למה שכבר הוגדר.
+  const nextDayKey = (key) => {
+    const date = new Date(`${key}T12:00:00`)
+    date.setDate(date.getDate() + 1)
+    return todayKey(date)
+  }
+  const touches = (item) => {
     const rangeFrom = String(item.from || item.date || '')
     const rangeTo = String(item.to || item.date || rangeFrom)
-    return rangeFrom && rangeTo && rangeFrom <= to && from <= rangeTo
-  })
-  if (overlaps) throw new Error('INVALID_CLOSED_DAY')
-  const entry = { id: uid(), from, to, reason }
-  days.push(entry)
-  db.closedDays = days
+    if (!rangeFrom || !rangeTo) return false
+    return rangeFrom <= nextDayKey(to) && from <= nextDayKey(rangeTo)
+  }
+  const merged = days.filter(touches)
+  let mergedFrom = from
+  let mergedTo = to
+  let mergedReason = reason
+  for (const item of merged) {
+    const rangeFrom = String(item.from || item.date || '')
+    const rangeTo = String(item.to || item.date || rangeFrom)
+    if (rangeFrom < mergedFrom) mergedFrom = rangeFrom
+    if (rangeTo > mergedTo) mergedTo = rangeTo
+  }
+  if (!mergedReason) {
+    const reasons = [...new Set(merged.map((item) => String(item.reason || '').trim()).filter(Boolean))]
+    mergedReason = reasons.join(' · ')
+  }
+  // מיזוג של טווח אחד שומר את המזהה שלו, כדי שמחיקה לפי id תמשיך לעבוד.
+  const entry = { id: merged.length === 1 ? merged[0].id : uid(), from: mergedFrom, to: mergedTo, reason: mergedReason }
+  db.closedDays = days.filter((item) => !merged.includes(item))
+  db.closedDays.push(entry)
   saveDb(db)
-  return { closedDay: entry }
+  return { closedDay: entry, merged: merged.length > 0 }
 }
 
 function deleteClosedDay(db, params) {

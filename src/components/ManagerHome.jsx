@@ -814,7 +814,8 @@ export default function ManagerHome({ session, onLogout }) {
   // מוגדר כסגור לא משנה את הבחירה.
   function pickClosedDay(key) {
     if (isDateClosed(closedDays, key)) {
-      showToast('היום הזה כבר מוגדר כסגור', 'error')
+      const reason = closedReasonFor(closedDays, key)
+      showToast(reason ? `היום הזה כבר מוגדר כסגור — ${reason}` : 'היום הזה כבר מוגדר כסגור', 'error')
       return
     }
     if (!closedPickStart || closedPickEnd) {
@@ -836,8 +837,8 @@ export default function ManagerHome({ session, onLogout }) {
   }
 
   // הוספת ימים סגורים (חג, חופשה) — יום בודד או טווח תאריכים.
-  // שבת כבר סגורה תמיד, וטווח שחופף לטווח קיים נדחה על ידי השרת
-  // (INVALID_CLOSED_DAY) — לא ממזגים אוטומטית.
+  // שבת כבר סגורה תמיד, וטווח שחופף לטווח קיים מתמזג איתו
+  // לטווח אחד (השרת מחזיר את הטווח הממוזג) — לא נוצרות כפילויות.
   async function addClosedDay(event) {
     event.preventDefault()
     const from = closedPickStart
@@ -851,12 +852,21 @@ export default function ManagerHome({ session, onLogout }) {
         to,
         reason: closedDayReason,
       })
-      setClosedDays((list) => [...list, result.closedDay].sort((a, b) => String(a.from || a.date).localeCompare(String(b.from || b.date))))
+      // הטווח הממוזג מחליף את כל הטווחים המקומיים שחופפים לו.
+      const mergedFrom = String(result.closedDay.from || result.closedDay.date || '')
+      const mergedTo = String(result.closedDay.to || result.closedDay.date || mergedFrom)
+      const overlapsMerged = (item) => {
+        const itemFrom = String(item.from || item.date || '')
+        const itemTo = String(item.to || item.date || itemFrom)
+        return itemFrom && itemTo && itemFrom <= mergedTo && mergedFrom <= itemTo
+      }
+      const wasMerged = closedDays.some(overlapsMerged)
+      setClosedDays((list) => [...list.filter((item) => !overlapsMerged(item)), result.closedDay].sort((a, b) => String(a.from || a.date).localeCompare(String(b.from || b.date))))
       clearClosedPick()
       setClosedDayReason('')
-      showToast(from === to ? 'יום סגור נוסף ✓' : 'טווח ימים סגורים נוסף ✓')
+      showToast(wasMerged ? 'הטווח מוזג עם ימים סגורים קיימים ✓' : from === to ? 'יום סגור נוסף ✓' : 'טווח ימים סגורים נוסף ✓')
     } catch {
-      showToast('לא ניתן להוסיף — בדקי שהתאריכים תקינים, שהטווח לא כולל רק שבת, ושאין חפיפה עם ימים סגורים קיימים', 'error')
+      showToast('לא ניתן להוסיף — בדקי שהתאריכים תקינים ושהטווח לא כולל רק שבת', 'error')
     } finally {
       setClosedDaySaving(false)
     }
@@ -1471,7 +1481,8 @@ ${clone.outerHTML}
             <h3>ימים סגורים</h3>
             <p className="closed-days-hint">
               חגים וימי חופשה של הגן — בחרי טווח בלוח: לחיצה ראשונה קובעת
-              את תחילת הטווח, לחיצה שנייה את סופו.
+              את תחילת הטווח, לחיצה שנייה את סופו. ימים שכבר מוגדרים
+              כסגורים מסומנים בפסים ורודים, עם הסיבה בהקשה עליהם.
               ביום סגור אי אפשר להזין עבודה או לשבץ משמרת — בדיוק כמו בשבת.
               רשומות שכבר נשמרו בתאריך הזה לא נמחקות.
             </p>
@@ -1504,7 +1515,10 @@ ${clone.outerHTML}
                 <div className="mini-cal-grid">
                   {buildMiniCalendar(closedCalMonth.getFullYear(), closedCalMonth.getMonth()).map((cell) => {
                     const saturday = new Date(`${cell.key}T12:00:00`).getDay() === 6
-                    const alreadyClosed = isDateClosed(closedDays, cell.key)
+                    // ימים שכבר הוגדרו כסגורים מסומנים בפסים ורודים —
+                    // רק בתוך החודש, ושבת נשארת אפורה כרגיל.
+                    const alreadyClosed = !cell.outside && !saturday && isDateClosed(closedDays, cell.key)
+                    const closedReason = alreadyClosed ? closedReasonFor(closedDays, cell.key) : ''
                     const inRange = Boolean(closedPickStart)
                       && (!closedPickEnd
                         ? cell.key === closedPickStart
@@ -1519,7 +1533,8 @@ ${clone.outerHTML}
                         disabled={cell.outside}
                         onClick={() => pickClosedDay(cell.key)}
                         className={`mini-cal-day ${cell.outside ? 'outside' : ''} ${saturday ? 'saturday' : ''} ${alreadyClosed ? 'already-closed' : ''} ${inRange ? 'in-range' : ''} ${isEdge ? 'range-edge' : ''} ${isToday ? 'today' : ''}`}
-                        aria-label={formatDateLong(cell.key)}
+                        aria-label={alreadyClosed ? `${formatDateLong(cell.key)} — יום סגור${closedReason ? ` (${closedReason})` : ''}` : formatDateLong(cell.key)}
+                        title={alreadyClosed ? (closedReason ? `יום סגור — ${closedReason}` : 'יום סגור') : undefined}
                       >
                         {cell.day}
                       </button>
