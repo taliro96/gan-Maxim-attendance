@@ -1999,15 +1999,17 @@ ${clone.outerHTML}
                 <h4>עבודה ושכר</h4>
               <label>
                 תאריך תחילת עבודה (לתלוש — ותק)
-                <input
-                  type="date"
-                  className="date-input"
-                  value={employeeForm.startDate}
-                  onChange={(event) => setEmployeeForm({
-                    ...employeeForm,
-                    startDate: event.target.value,
-                  })}
-                />
+                <span className="date-input-wrap">
+                  <input
+                    type="date"
+                    className="date-input"
+                    value={employeeForm.startDate}
+                    onChange={(event) => setEmployeeForm({
+                      ...employeeForm,
+                      startDate: event.target.value,
+                    })}
+                  />
+                </span>
               </label>
               <div className="employee-paytype">
                 <span>סוג שכר</span>

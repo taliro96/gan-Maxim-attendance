@@ -3603,6 +3603,40 @@ input[type="month"] {
   min-width: 0;
 }
 
+/* עטיפת בורר התאריך — היא התיבה הנראית לעין, בדיוק ברוחב של שאר
+   השדות. בורר התאריכים הנייטיבי של iOS כופה רוחב פנימי מינימלי
+   (בצילום: כ־16px מעבר לרוחב התוכן של ה־label), ולכן הגבול,
+   הרדיוס והרקע יושבים על העטיפה, וה־input שבתוכה חסר גבול/רקע
+   ומתמלא ב־flex (flex-basis 0 + min-width 0) — גם אם הוא עצמו
+   רחב יותר בפנים, העטיפה חותכת אותו והתיבה הנראית מיושרת בדיוק
+   כמו שאר השדות. ה־span (ולא div) תקין בתוך label. */
+.employee-form .date-input-wrap {
+  display: flex;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  min-height: 44px;
+  border: 1px solid #dce3ea;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.employee-form .date-input-wrap:focus-within {
+  border-color: #173456;
+}
+
+.employee-form .date-input-wrap input.date-input {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  min-height: 44px;
+  padding: 0 12px;
+}
+
 /* תיבת יתרות מחושבות בטופס העובדת — תצוגה בלבד. */
 .employee-balance-box {
   display: flex;
