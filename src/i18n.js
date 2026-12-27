@@ -5,9 +5,6 @@
 // הבחירה נשמרת ב-localStorage (gan_lang) ונטענת בכל כניסה.
 
 import { createContext, useContext } from 'react'
-import { SYSTEM_PAID_TYPE } from './payroll.js'
-
-export { SYSTEM_PAID_TYPE }
 
 export const LANG_KEY = 'gan_lang'
 
@@ -69,7 +66,7 @@ export const translations = {
     closedDayNote: 'היום יום סגור — הגן סגור, לא ניתן להתחיל עבודה',
     enterHours: 'הזנת שעות',
     enterAbsence: 'הזנת היעדרות',
-    myShifts: 'המשמרות שלי',
+    myShifts: 'תכנון עבודה שבועי',
     summaryOf: 'סיכום {month}',
     workDays: 'ימי עבודה',
     workHours: 'שעות עבודה',
@@ -82,7 +79,6 @@ export const translations = {
     legendAttendance: 'נוכחות',
     legendVacation: 'חופשה',
     legendSick: 'מחלה',
-    legendSystemPaid: 'בתשלום על חשבון המערכת',
     legendSaturday: 'שבת',
     legendNoReport: 'ללא דיווח',
     legendClosedDay: 'יום סגור',
@@ -116,8 +112,6 @@ export const translations = {
     absenceTypeLabel: 'סוג היעדרות',
     vacation: 'חופשה',
     sick: 'מחלה',
-    systemPaid: 'בתשלום על חשבון המערכת',
-    systemPaidShort: 'ימי מערכת',
     absence: 'היעדרות',
     attendance: 'נוכחות',
     cancel: 'ביטול',
@@ -311,7 +305,7 @@ export const translations = {
     closedDayNote: 'Сегодня сад закрыт, начать работу нельзя',
     enterHours: 'Ввод часов',
     enterAbsence: 'Отсутствие',
-    myShifts: 'Мои смены',
+    myShifts: 'Недельный план работы',
     summaryOf: 'Итоги: {month}',
     workDays: 'Рабочие дни',
     workHours: 'Рабочие часы',
@@ -324,7 +318,6 @@ export const translations = {
     legendAttendance: 'Присутствие',
     legendVacation: 'Отпуск',
     legendSick: 'Болезнь',
-    legendSystemPaid: 'Оплачиваемый день',
     legendSaturday: 'Суббота',
     legendNoReport: 'Нет записи',
     legendClosedDay: 'Закрытый день',
@@ -358,8 +351,6 @@ export const translations = {
     absenceTypeLabel: 'Тип отсутствия',
     vacation: 'Отпуск',
     sick: 'Болезнь',
-    systemPaid: 'Оплачиваемый день (за счёт системы)',
-    systemPaidShort: 'Дни системы',
     absence: 'Отсутствие',
     attendance: 'Присутствие',
     cancel: 'Отмена',
@@ -586,14 +577,13 @@ export function fmtShortDate(iso, lang) {
 }
 
 // תווית תצוגה לסוג היעדרות כפי שהוא נשמר בנתונים
-// ('מחלה'/'חופשה'/'בתשלום על חשבון המערכת').
+// ('מחלה'/'חופשה' — בדיוק שני סוגים).
 // הערך עצמו נשאר בעברית בנתונים — רק התצוגה מתורגמת.
-// ערכים ישנים ('היעדרות', 'אחר') מוצגים כתשלום על חשבון
-// המערכת — זה אותו סוג, בשמו הישן.
+// ערכים ישנים ('היעדרות', 'אחר', 'בתשלום על חשבון המערכת')
+// מוצגים כהיעדרות כללית.
 export function absenceTypeLabel(value, t) {
   if (value === 'מחלה') return t('sick')
   if (value === 'חופשה') return t('vacation')
-  if (value === SYSTEM_PAID_TYPE || value === 'היעדרות' || value === 'אחר') return t('systemPaid')
   return t('absence')
 }
 
