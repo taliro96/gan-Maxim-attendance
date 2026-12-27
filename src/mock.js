@@ -24,6 +24,8 @@
 //
 // עובדת גלובלית (שכר חודשי קבוע) לא מזינה שעות: היא מסמנת נוכחות
 // בלחיצה אחת (markWorked) — רשומת נוכחות בלי שעות (start/end ריקים).
+// סימון ידני של יום עבודה בתאריך נתון הוא markWorkedOnDate —
+// לעובדת עצמה מגיליון היום, ולמנהל לכל עובדת מפרטי העובדת בסיכום.
 // ביטול הסימון הוא unmarkWorked. startWork / saveManual / עריכת
 // רשומת שעות של עובדת גלובלית זורקים NOT_GLOBAL_EMPLOYEE.
 // רשומות שעות ישנות של עובדת גלובלית (נתוני דמו) נשארות כפי שהן.
@@ -377,7 +379,7 @@ function seedDb() {
   // כדי שההיסטוריה ולוח השנה לא יהיו ריקים. אף רשומה לא נזרעת
   // להיום, כדי שהכניסה והיציאה של היום יעבדו כרגיל מההתחלה.
   const templates = [
-    { start: '07:45', end: '16:30', reportType: 'נוכחות', note: '' },
+    { start: '07:45', end: '16:45', reportType: 'נוכחות', note: '' },
     { start: '07:50', end: '16:15', reportType: 'נוכחות', note: '' },
     { start: '07:45', end: '', reportType: 'ידני', note: 'חסרה שעת יציאה' },
     { start: '08:00', end: '16:45', reportType: 'נוכחות', note: '' },
@@ -445,8 +447,8 @@ function seedDb() {
       employeeId: '1',
       date,
       start: '07:45',
-      end: '16:30',
-      total: totalBetween('07:45', '16:30'),
+      end: '16:45',
+      total: totalBetween('07:45', '16:45'),
       reportType: 'נוכחות',
       note: '',
     })
@@ -570,20 +572,28 @@ function loadDb() {
             absence.type = SYSTEM_PAID_TYPE
           }
         }
-        // מיגרציה: רשומות הדמו של נובמבר 2026 לאנה (1–5.11, 07:45–16:30)
+        // מיגרציה: רשומות הדמו של נובמבר 2026 לאנה (1–5.11, 07:45–16:45)
         // נוספו ל-seedDb מאוחר — מסדי נתונים קיימים לא קיבלו אותן, ולכן
         // כרטיס אישור החודש לא הופיע בהם (הסיכום הראה 0 ימי עבודה).
         // מוסיפים רק תאריכים חסרים, בלי לשכפל רשומות קיימות.
+        // רשומות קיימות עם סיום 16:30 (ברירת המחדל הישנה) מעודכנות
+        // ל-16:45 — סיום משמרת מלאה הוא 16:45.
         for (const day of ['01', '02', '03', '04', '05']) {
           const date = `2026-11-${day}`
-          if (!parsed.attendance.some((item) => item.employeeId === '1' && item.date === date)) {
+          const existing = parsed.attendance.find((item) => item.employeeId === '1' && item.date === date)
+          if (existing) {
+            if (existing.start === '07:45' && existing.end === '16:30') {
+              existing.end = '16:45'
+              existing.total = totalBetween('07:45', '16:45')
+            }
+          } else {
             parsed.attendance.push({
               id: uid(),
               employeeId: '1',
               date,
               start: '07:45',
-              end: '16:30',
-              total: totalBetween('07:45', '16:30'),
+              end: '16:45',
+              total: totalBetween('07:45', '16:45'),
               reportType: 'נוכחות',
               note: '',
             })
@@ -900,6 +910,55 @@ function unmarkWorked(db, params) {
   return { status: getTodayStatus(db, session.employeeId) }
 }
 
+// סימון יום עבודה בתאריך נתון לעובדת גלובלית — להוספה ידנית
+// של יום עבודה מגיליון היום (העובדת עצמה) או מפרטי העובדת
+// בסיכום (המנהל, לכל עובדת). חודש מאושר חסום לעובדת, מותר
+// למנהל (ומבטל את האישור). שבת ויום סגור חסומים; אין סימון
+// כפול לאותו יום ואין סימון של יום עתידי.
+function markWorkedOnDate(db, params) {
+  const session = findSession(db, params.session)
+  const date = String(params.date || '')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('INVALID_MANUAL_DATA')
+  if (date > todayKey()) throw new Error('INVALID_MANUAL_DATA')
+  const employeeId = session.role === 'manager'
+    ? String(params.employeeId || '')
+    : session.employeeId
+  if (!employeeId) throw new Error('INVALID_MANUAL_DATA')
+  requireGlobalEmployee(db, employeeId)
+  if (isSaturdayKey(date)) throw new Error('NO_WORK_SATURDAY')
+  if (isClosedDay(db, date)) throw new Error('NO_WORK_CLOSED_DAY')
+  const existing = db.attendance.find(
+    (item) => item.employeeId === employeeId && item.date === date,
+  )
+  if (existing) throw new Error('ALREADY_STARTED')
+  // חודש שאושר נעול — העובדת לא יכולה להוסיף בו דיווחים.
+  requireMonthUnlocked(db, session, employeeId, date.slice(0, 7))
+
+  db.attendance.push({
+    id: uid(),
+    employeeId,
+    date,
+    start: '',
+    end: '',
+    total: '',
+    reportType: 'ידני',
+    note: '',
+  })
+  // דיווח חדש בחודש שאושר מבטל את האישור — צריך לאשר מחדש.
+  clearConfirmation(db, employeeId, date.slice(0, 7))
+  logChange(db, {
+    employeeId,
+    actorName: actorNameFor(db, session),
+    actorRole: session.role,
+    kind: 'mark',
+    summary: `סומנה נוכחות ${formatDateShort(date)}`,
+    date,
+  })
+  saveDb(db)
+
+  return { saved: true }
+}
+
 function saveManual(db, params) {
   const session = findSession(db, params.session)
   forbidHoursForGlobal(db, session.employeeId)
@@ -1091,36 +1150,42 @@ function deleteHistory(db, params) {
     throw new Error('INVALID_HISTORY_DELETE')
   }
 
+  // מנהל יכול למחוק רשומה של כל עובדת (employeeId); עובדת רק את שלה.
+  const targetEmployeeId = session.role === 'manager' && params.employeeId
+    ? String(params.employeeId)
+    : session.employeeId
   const list = params.source === 'attendance' ? db.attendance : db.absences
   const index = list.findIndex(
     (item) =>
-      item.id === params.recordId && item.employeeId === session.employeeId,
+      item.id === params.recordId && item.employeeId === targetEmployeeId,
   )
   if (index === -1) throw new Error('HISTORY_RECORD_NOT_FOUND')
 
   const removed = list[index]
   // חודש שאושר נעול — העובדת לא יכולה למחוק בו דיווחים.
   if (params.source === 'attendance') {
-    requireMonthUnlocked(db, session, session.employeeId, String(removed.date).slice(0, 7))
+    requireMonthUnlocked(db, session, targetEmployeeId, String(removed.date).slice(0, 7))
   } else {
-    requireRangeUnlocked(db, session, session.employeeId, removed.from, removed.to)
+    requireRangeUnlocked(db, session, targetEmployeeId, removed.from, removed.to)
   }
   list.splice(index, 1)
   logChange(db, {
-    employeeId: session.employeeId,
+    employeeId: targetEmployeeId,
     actorName: actorNameFor(db, session),
     actorRole: session.role,
     kind: params.source === 'attendance' ? 'attendance-delete' : 'absence-delete',
     summary: params.source === 'attendance'
-      ? `נמחקה רשומת שעות ${formatDateShort(removed.date)} ${removed.start}–${removed.end}`
+      ? (removed.start || removed.end
+        ? `נמחקה רשומת שעות ${formatDateShort(removed.date)} ${removed.start}–${removed.end}`
+        : `נמחק סימון נוכחות ${formatDateShort(removed.date)}`)
       : `נמחקה היעדרות ${removed.type} ${formatRangeShort(removed.from, removed.to)}`,
     date: params.source === 'attendance' ? String(removed.date) : String(removed.from),
   })
   // מחיקת דיווח בחודש שאושר מבטלת את האישור.
   if (params.source === 'attendance') {
-    clearConfirmation(db, session.employeeId, String(removed.date).slice(0, 7))
+    clearConfirmation(db, targetEmployeeId, String(removed.date).slice(0, 7))
   } else {
-    clearConfirmationsForRange(db, session.employeeId, removed.from, removed.to)
+    clearConfirmationsForRange(db, targetEmployeeId, removed.from, removed.to)
   }
   saveDb(db)
 
@@ -1393,33 +1458,6 @@ function getConfirmations(db, params) {
 // סקירת אישורים לחודשים סגורים — מנהל בלבד. לכל חודש סגור שיש
 // בו דיווחים או אישורים: כמה עובדות אישרו מתוך כמה פעילות.
 // מאפשר למנהל לראות בקלות איזה חודש אושר, ולעבור אליו.
-function getConfirmationOverview(db, params) {
-  requireManager(db, params)
-  const current = currentMonthKey()
-  const months = new Set()
-  for (const record of db.attendance || []) {
-    if (record.date) months.add(String(record.date).slice(0, 7))
-  }
-  for (const absence of db.absences || []) {
-    if (!absence.employeeId) continue
-    for (const key of daysInclusiveKeys(absence.from, absence.to)) months.add(key.slice(0, 7))
-  }
-  for (const item of db.confirmations || []) months.add(String(item.month || ''))
-  const total = (db.employees || []).filter((item) => item.active).length
-  return {
-    months: [...months]
-      .filter((month) => /^\d{4}-\d{2}$/.test(month) && month < current)
-      .sort()
-      .reverse()
-      .slice(0, 6)
-      .map((month) => ({
-        month,
-        confirmed: (db.confirmations || []).filter((item) => item.month === month).length,
-        total,
-      })),
-  }
-}
-
 function getRoster(db, params) {
   requireManager(db, params)
   return {
@@ -2096,6 +2134,8 @@ export async function mockApi(action, params = {}) {
       return { ok: true, ...endWork(db, params) }
     case 'markWorked':
       return { ok: true, ...markWorked(db, params) }
+    case 'markWorkedOnDate':
+      return { ok: true, ...markWorkedOnDate(db, params) }
     case 'unmarkWorked':
       return { ok: true, ...unmarkWorked(db, params) }
     case 'saveManual':
@@ -2130,8 +2170,6 @@ export async function mockApi(action, params = {}) {
       return { ok: true, ...getAuditLog(db, params) }
     case 'getConfirmations':
       return { ok: true, ...getConfirmations(db, params) }
-    case 'getConfirmationOverview':
-      return { ok: true, ...getConfirmationOverview(db, params) }
     case 'getPayroll':
       return { ok: true, ...getPayroll(db, params) }
     case 'getEmployeeSummary':

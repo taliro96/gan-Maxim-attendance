@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import { clearSession, getSession, saveSession } from './utils/storage'
+import { scrollToTop } from './utils/scroll'
 import {
   LANG_KEY,
   LanguageContext,
@@ -203,9 +204,7 @@ export default function App() {
   // העליונה של מסך הבית חתוכה — רואים רק שבריר מהלוגו. גלילה
   // לראש הדף בכל מעבר מסך מבטיחה שהכותרת גלויה במלואה מיד.
   useEffect(() => {
-    window.scrollTo(0, 0)
-    if (document.documentElement) document.documentElement.scrollTop = 0
-    if (document.body) document.body.scrollTop = 0
+    scrollToTop()
   }, [screen])
 
 

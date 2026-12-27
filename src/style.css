@@ -1045,41 +1045,41 @@ button:disabled {
   font-size: 20px;
 }
 
-.home-action-cards {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
+/* שורת פעולות קומפקטית בבית העובדת: משמרות / הזנת שעות / היעדרות. */
+.home-quick-actions {
+  display: flex;
+  gap: 10px;
   margin-bottom: 19px;
 }
 
-/* עובדת גלובלית: רק כרטיס היעדרות — על פני כל הרוחב. */
-.home-action-cards.single {
-  grid-template-columns: 1fr;
-}
-
-.home-action-card {
+.home-quick-button {
+  flex: 1;
   min-width: 0;
-  height: 76px;
-  padding: 0 10px 0 13px;
+  min-height: 52px;
+  padding: 10px 6px;
   border: 0;
-  border-radius: 24px;
-  display: grid;
-  grid-template-columns: 38px 1fr 38px;
-  align-items: center;
-  gap: 5px;
-  text-align: center;
+  border-radius: 16px;
+  background: #fff;
+  color: #173456;
   font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  box-shadow: 0 6px 18px rgba(61, 51, 42, .06);
+  white-space: nowrap;
 }
 
-.home-action-card.manual {
-  background: #eaf4ff;
-  color: #176bc2;
+.home-quick-button .home-action-icon svg,
+.home-quick-button .home-action-icon.clock-icon svg {
+  width: 20px;
+  height: 20px;
 }
 
-.home-action-card.absence {
-  background: #fff0f3;
-  color: #ef5573;
-}
+.home-quick-button:active { transform: scale(.985); }
+
 
 .home-action-icon {
   display: inline-grid;
@@ -1097,52 +1097,21 @@ button:disabled {
 
 .detail-clock svg { width: 20px; height: 20px; }
 
-.home-shifts-button .shifts-icon svg {
-  width: 22px;
-  height: 22px;
-  display: block;
-}
-
-.home-action-card strong {
-  font-size: clamp(14px, 3.8vw, 18px);
-  font-weight: 900;
-  white-space: nowrap;
-}
-
-.home-action-plus {
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: #fff;
-  color: currentColor;
-  font-size: 30px;
-  font-weight: 400;
-  line-height: 1;
-  box-shadow: 0 3px 9px rgba(37, 51, 66, .04);
-}
-
-.monthly-summary {
+/* מקטע חודש מאוחד בבית העובדת: ניווט חודש + סיכום + לוח שנה
+   בכרטיס אחד, במקום שני מקטעים מוערמים. */
+.home-month-section {
   margin: 0 4px 17px;
-  padding: 16px 14px 14px;
-  border-radius: 24px;
+  padding: 15px 12px 17px;
+  border-radius: 26px;
   background: rgba(255, 255, 255, .94);
   box-shadow: 0 9px 28px rgba(61, 51, 42, .06);
-}
-
-.monthly-summary h2 {
-  margin: 0 0 12px;
-  color: #183457;
-  text-align: center;
-  font-size: 18px;
-  font-weight: 900;
 }
 
 .monthly-summary-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
+  margin-bottom: 16px;
 }
 
 .monthly-summary-stat {
@@ -1168,13 +1137,6 @@ button:disabled {
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
-}
-
-.calendar-shell {
-  padding: 15px 10px 17px;
-  border-radius: 30px;
-  background: rgba(255, 255, 255, .94);
-  box-shadow: 0 9px 28px rgba(61, 51, 42, .06);
 }
 
 .calendar-month-header {
@@ -1271,7 +1233,9 @@ button:disabled {
 }
 
 .calendar-day-dot.attendance { background: #43be83; }
-.calendar-day-dot.none { background: #c5c5c5; }
+/* יום עבודה בלי דיווח — מצב שדורש תשומת לב: טבעת כתומה חלולה,
+   לא נקודה אפורה כמו יום סגור. */
+.calendar-day-dot.none { background: transparent; border: 2px solid #d97706; }
 
 .calendar-day-symbol {
   margin-top: 5px;
@@ -1283,17 +1247,24 @@ button:disabled {
 .calendar-day-symbol.vacation { color: #ff617d; }
 .calendar-day-symbol.sick { color: #4198ec; }
 .calendar-day-symbol.marked { color: #43be83; }
+.calendar-day-symbol.system-paid { color: #7c5cd6; }
 
 .calendar-day.saturday {
   background: #f3f1ee;
   color: #a8a49e;
 }
 
+/* יום סגור — גוון כחול בהיר, שונה מהאפור של שבת. */
 .calendar-day.closed {
-  background: #f3f1ee;
-  color: #a8a49e;
+  background: #e8f1fb;
+  color: #3f6fa8;
 }
 
+.calendar-day.systemPaid {
+  background: #f3eefe;
+}
+
+.calendar-day-saturday,
 .calendar-day-closed {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1313,8 +1284,7 @@ button:disabled {
   color: #a8a49e;
 }
 
-.legend-dot.saturday { background: #d8d4ce; }
-.legend-dot.closed { background: #d8d4ce; }
+.calendar-day-closed { color: #3f6fa8; }
 
 .saturday-note {
   margin: -6px 0 14px;
@@ -1360,11 +1330,20 @@ button:disabled {
 }
 
 .legend-dot.attendance { background: #43be83; }
-.legend-dot.none { background: #c6c6c6; }
+.legend-dot.none { background: transparent; border: 2px solid #d97706; }
 .legend-symbol { font-size: 17px; line-height: 1; }
 .legend-symbol.vacation { color: #ff617d; }
 .legend-symbol.sick { color: #4198ec; }
 .legend-symbol.marked { color: #43be83; }
+.legend-symbol.system-paid { color: #7c5cd6; }
+/* דוגמית מלבנית לשבת וליום סגור — תואמת את רקע התא בלוח. */
+.legend-swatch {
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
+}
+.legend-swatch.saturday { background: #d8d4ce; }
+.legend-swatch.closed { background: #bfd9f2; }
 
 .calendar-loading {
   margin-top: 10px;
@@ -1506,11 +1485,14 @@ button:disabled {
 }
 .calendar-add-button.hours { background: #eaf3ff; color: #1767c4; }
 .calendar-add-button.absence { background: #ffe9ed; color: #e83e5a; }
+.calendar-add-button.mark { background: #e2f6ea; color: #1e815c; }
 .calendar-detail-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
 .calendar-edit-button { width: 100%; margin-top: 0; background: #f5f7fa; color: #173456; }
 .calendar-delete-button { width: 100%; margin-top: 0; border: 0; border-radius: 16px; padding: 13px 14px; background: #fff0f2; color: #d93e57; font: inherit; font-weight: 800; }
 .calendar-editor { display: flex; flex-direction: column; gap: 12px; }
-.calendar-editor-title { font-size: 20px; font-weight: 900; color: #173456; }
+.calendar-editor-header { display: flex; flex-direction: column; gap: 2px; }
+.calendar-editor-header h3 { margin: 0; color: #173456; font-size: 20px; font-weight: 900; }
+.calendar-editor-header span { color: #6d7a89; font-size: 13px; font-weight: 700; }
 .calendar-editor label { display: flex; flex-direction: column; gap: 6px; color: #4a5a6c; font-weight: 700; min-width: 0; }
 .calendar-editor input,
 .calendar-editor select,
@@ -1586,16 +1568,12 @@ input[type="month"] {
   .home-calendar-greeting h1 { font-size: 29px; }
   .work-card { min-height: 132px; padding: 17px; border-radius: 27px; }
   .start-work-button { height: 68px; font-size: 22px; border-radius: 23px; }
-  .home-action-cards { gap: 10px; }
-  .home-action-card { height: 70px; padding-left: 8px; grid-template-columns: 31px 1fr 35px; }
-  .home-action-card strong { font-size: 14px; }
-  .home-action-plus { width: 38px; height: 38px; font-size: 27px; }
+  .home-quick-button { font-size: 13px; }
   .home-action-icon { font-size: 26px; }
   .umbrella-icon { font-size: 30px; }
-  .monthly-summary { margin-left: 0; margin-right: 0; }
+  .home-month-section { margin-left: 0; margin-right: 0; padding-left: 7px; padding-right: 7px; }
   .monthly-summary-stat strong { font-size: 22px; }
   .monthly-summary-stat small { font-size: 11px; }
-  .calendar-shell { padding-left: 7px; padding-right: 7px; border-radius: 26px; }
   .calendar-month-header h2 { font-size: 22px; }
   .calendar-arrow { width: 43px; height: 43px; }
   .calendar-grid { gap: 5px; }
@@ -1607,8 +1585,7 @@ input[type="month"] {
 }
 
 @media (max-width: 360px) {
-  .home-action-card strong { font-size: 12px; }
-  .home-action-card { grid-template-columns: 27px 1fr 33px; }
+  .home-quick-button { font-size: 12px; }
   .monthly-summary-stat strong { font-size: 20px; }
   .monthly-summary-stat small { font-size: 10px; }
   .calendar-day { height: 56px; }
@@ -1666,28 +1643,6 @@ input[type="month"] {
 }
 
 .header-spacer { width: 48px; height: 48px; }
-
-/* =========================================================
-   כפתור "המשמרות שלי" בעמוד הבית (משימה 2)
-   ========================================================= */
-.home-shifts-button {
-  width: 100%;
-  min-height: 56px;
-  margin-bottom: 19px;
-  border: 0;
-  border-radius: 20px;
-  background: #fff;
-  color: #173456;
-  font-size: 17px;
-  font-weight: 800;
-  box-shadow: 0 9px 28px rgba(61, 51, 42, .06);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.home-shifts-button:active { transform: scale(.985); }
 
 /* =========================================================
    מסך "המשמרות שלי" (משימה 2)
@@ -2941,6 +2896,36 @@ input[type="month"] {
 
 .summary-day.absence { background: #fff0e4; color: #b25e09; }
 
+.summary-day.missing { background: #fff7e8; }
+
+.summary-mark-button {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 10px;
+  padding: 7px 12px;
+  background: #e2f6ea;
+  color: #1e815c;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.summary-mark-button:disabled { opacity: .6; }
+
+.summary-delete-button {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 10px;
+  padding: 7px 12px;
+  background: #fff0f2;
+  color: #d93e57;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.summary-delete-button:disabled { opacity: .6; }
+
 .summary-empty { margin: 4px 0 0; color: #77716b; text-align: center; font-size: 13px; }
 
 /* שורת תמצית ברשימת סיכום העובדות — לחיצה פותחת את פרטי העובדת. */
@@ -3091,14 +3076,20 @@ input[type="month"] {
   box-shadow: 0 9px 28px rgba(61, 51, 42, .06);
 }
 
-/* כותרת הטופס: חץ חזרה (ימין) + כותרת ממורכזת */
+/* כותרת הטופס: חץ חזרה (ימין) + כותרת ממורכזת — דביקה בראש
+   המסך בזמן הגלילה, מתחת לכותרת המותג (88px) ומעל תוכן הטופס,
+   עם רקע אטום. */
 .employee-form-header {
+  position: sticky;
+  top: calc(env(safe-area-inset-top, 0px) + var(--vv-offset-top, 0px) + 88px);
+  z-index: 60;
   display: grid;
   grid-template-columns: 44px 1fr 44px;
   align-items: center;
   gap: 8px;
   padding: 10px 12px 8px;
   border-bottom: 1px solid #f0ece8;
+  background: #fff;
 }
 
 .employee-form-header h3 { margin: 0; color: #173456; text-align: center; font-size: 18px; }
@@ -3585,7 +3576,7 @@ input[type="month"] {
   color: #173456;
 }
 
-/* שדה תאריך כטקסט DD/MM/YYYY — תמיד משמאל לימין, שורה אחת. */
+/* תא תאריך אמיתי (date input) — כיוון משמאל לימין. */
 .employee-form input.date-input {
   direction: ltr;
   text-align: left;
@@ -3853,94 +3844,10 @@ input[type="month"] {
 
 .confirm-banner strong { white-space: nowrap; }
 
-.confirm-card {
-  margin-top: 14px;
-  padding: 16px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, .94);
-  box-shadow: 0 9px 28px rgba(61, 51, 42, .06);
-}
-
-.confirm-card h2 {
-  margin: 0 0 12px;
-  color: #173456;
-  font-size: 17px;
-}
-
-.confirm-stats {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.confirm-stats > div {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 10px 4px;
-  border-radius: 14px;
-  background: #f7f5f2;
-  color: #66625d;
-  font-size: 12px;
-}
-
-.confirm-stats strong { color: #26344c; font-size: 18px; direction: ltr; }
-
-.confirm-card p {
-  margin: 0 0 12px;
-  color: #4a5a6c;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.confirm-button {
-  width: 100%;
-  min-height: 50px;
-  border: 0;
-  border-radius: 16px;
-  background: #1e815c;
-  color: #fff;
-  font: inherit;
-  font-size: 16px;
-  font-weight: 800;
-}
-
-.confirm-button:disabled { opacity: .6; }
-
-.confirm-done {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 13px 14px;
-  border-radius: 14px;
-  background: #e2f6ea;
-  color: #1e815c;
-  font-size: 14px;
-}
-
-.confirm-done strong { font-size: 15px; }
-
-/* כרטיס אישור לחיץ — לחיצה פותחת את פופאפ האישור. */
-.confirm-card-clickable { cursor: pointer; }
-
-.confirm-card-clickable:focus-visible {
-  outline: 2px solid #1e815c;
-  outline-offset: 2px;
-}
-
-.confirm-open-hint {
-  display: block;
-  margin-top: 4px;
-  color: #1e815c;
-  font-size: 14px;
-  font-weight: 800;
-  text-align: center;
-}
-
-/* פופאפ אישור חודשי — נפתח בלחיצה על כרטיס האישור. אחרי
-   האישור הפופאפ נשאר פתוח ומציג אישור ברור עם כפתור סגירה. */
+/* פופאפ אישור חודשי — נפתח בלחיצה על הבאנר. הכותרת והסיכום
+   קבועים למעלה, רשימת הימים גוללת באמצע (7 בעמוד), והסך
+   וכפתור האישור קבועים למטה. אחרי האישור הפופאפ נשאר פתוח
+   ומציג אישור ברור עם כפתור סגירה. */
 .confirm-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -3958,34 +3865,48 @@ input[type="month"] {
   position: relative;
   width: min(100%, 480px);
   max-height: calc(100dvh - 28px);
-  overflow-y: auto;
-  padding: 21px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 16px 16px;
   border-radius: 27px;
   background: #fffaf5;
   box-shadow: 0 25px 65px rgba(0, 0, 0, .2);
 }
 
+/* כותרת המודאל: הכותרת תופסת את הרוחב, ל-X מקום משלו בפינה —
+   בלי חפיפה. */
+.confirm-modal-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding: 14px 0 10px;
+}
+
+.confirm-modal-header h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: #17243d;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 900;
+}
+
 .confirm-modal-close {
-  position: absolute;
-  top: 9px;
-  left: 10px;
+  flex: 0 0 auto;
   width: 40px;
   height: 40px;
   display: grid;
   place-items: center;
   border: 0;
-  background: transparent;
+  border-radius: 12px;
+  background: #f1f3f6;
   color: #6e6a66;
-  font-size: 34px;
+  font-size: 30px;
   font-weight: 300;
-}
-
-.confirm-modal h2 {
-  margin: 0 0 14px;
-  color: #17243d;
-  text-align: center;
-  font-size: 20px;
-  font-weight: 900;
+  line-height: 1;
 }
 
 .confirm-modal p {
@@ -3996,7 +3917,44 @@ input[type="month"] {
   text-align: center;
 }
 
-.confirm-modal .confirm-stats { margin-bottom: 12px; }
+.confirm-modal .confirm-stats { flex: 0 0 auto; margin-bottom: 12px; }
+
+/* כותרת תחתונה קבועה: עימוד + סך + אישור לא נגללים עם הרשימה. */
+.confirm-modal-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid #f0ece8;
+}
+
+.confirm-modal-footer p { margin: 0; }
+
+.confirm-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: #4a5a6c;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.confirm-pagination button {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f3f6;
+  color: #173456;
+  font-size: 26px;
+  line-height: 1;
+}
+
+.confirm-pagination button:disabled { opacity: .4; }
 
 .confirm-modal-close-button {
   width: 100%;
@@ -4012,12 +3970,17 @@ input[type="month"] {
 }
 
 /* רשימת ימים בפופאפ האישור — שורה לכל יום, קריאה בטלפון
-   (לא טבלה צפופה). הסכומים מאותה נוסחה כמו התלוש. */
+   (לא טבלה צפופה). הסכומים מאותה נוסחה כמו התלוש. הרשימה
+   גוללת לבד; הכותרת והכותרת התחתונה נשארות במקום. */
 .confirm-day-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
   margin-bottom: 12px;
+  padding-inline-end: 2px;
 }
 
 .confirm-day-row {
@@ -4185,54 +4148,6 @@ input[type="month"] {
   color: #77716b;
   font-size: 13px;
   font-weight: 700;
-}
-
-/* רצועת אישורי חודשים בסיכום — הסטטוס ברשימה מתייחס תמיד
-   לחודש שנבחר; לחיצה על חודש עוברת אליו. */
-.confirm-overview { margin: 4px 0 12px; }
-
-.confirm-overview-label {
-  margin-bottom: 6px;
-  color: #77716b;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.confirm-overview-chips {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 4px;
-}
-
-.confirm-month-chip {
-  flex: 0 0 auto;
-  min-height: 48px;
-  padding: 8px 12px;
-  border: 1.5px solid #d7dce2;
-  border-radius: 14px;
-  background: #fff;
-  color: #26344c;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  text-align: center;
-  line-height: 1.35;
-}
-
-.confirm-month-chip small {
-  display: block;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.confirm-month-chip .chip-pending { color: #b25e09; }
-
-.confirm-month-chip .chip-done { color: #1e815c; }
-
-.confirm-month-chip.active {
-  border-color: #1e815c;
-  background: #e2f6ea;
 }
 
 .audit-clear {

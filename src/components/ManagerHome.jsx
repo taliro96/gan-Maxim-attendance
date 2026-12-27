@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as XLSX from 'xlsx'
 import { api } from '../api'
+import { scrollToTop } from '../utils/scroll'
 import { computeBalances } from '../payroll.js'
 import { ArrowBack } from './Icons'
 
@@ -51,35 +52,6 @@ function formatDay(date) {
 // תאריך מלא עם שנה: "21.12.2026".
 function formatDateFull(date) {
   return new Intl.DateTimeFormat('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)
-}
-
-// תאריך ISO לתצוגה DD/MM/YYYY (שדה טקסט — כדי שהתאריך ייראה
-// תמיד כך, ולא בפורמט המקומי של הדפדפן/הטלפון).
-function formatDateDMY(iso) {
-  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return ''
-  const [year, month, day] = iso.split('-')
-  return `${day}/${month}/${year}`
-}
-
-// פענוח DD/MM/YYYY (מקבל גם נקודות ומקפים) ל-ISO, או null.
-function parseDMY(value) {
-  const match = String(value || '').trim().match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/)
-  if (!match) return null
-  const day = Number(match[1])
-  const month = Number(match[2])
-  const year = Number(match[3])
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null
-  const date = new Date(year, month - 1, day)
-  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null
-  return `${year}-${pad(month)}-${pad(day)}`
-}
-
-// הוספת לוכסנים אוטומטית בזמן הקלדת תאריך (DD/MM/YYYY).
-function autoSlashDate(value) {
-  const digits = String(value || '').replace(/\D/g, '').slice(0, 8)
-  if (digits.length <= 2) return digits
-  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`
-  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
 }
 
 function isDateClosed(closedDays, key) {
@@ -269,7 +241,6 @@ function emptyEmployeeForm() {
     monthlySalary: '',
     pin: '',
     startDate: '',
-    startDateText: '',
     creditPoints: '2.25',
     pensionFund: '',
     hishtalmut: false,
@@ -330,10 +301,10 @@ export default function ManagerHome({ session, onLogout }) {
   const [auditEmployee, setAuditEmployee] = useState('')
   const [auditMonth, setAuditMonth] = useState(currentMonthKey)
   const [auditLoading, setAuditLoading] = useState(false)
-  // סקירת אישורים לחודשים סגורים — כדי שהמנהל יראה בקלות איזה
-  // חודש אושר (הסטטוס ברשימה מתייחס תמיד לחודש המוצג).
-  const [confirmationOverview, setConfirmationOverview] = useState([])
   const [unlockSaving, setUnlockSaving] = useState(false)
+  // סימון/מחיקת יום עבודה ידני לעובדת גלובלית מפרטי העובדת בסיכום.
+  const [markDaySavingId, setMarkDaySavingId] = useState(null)
+  const [deleteMarkSavingId, setDeleteMarkSavingId] = useState(null)
   // העובדת שנפתחה לפרטים בסיכום (מזהה או null — null = רשימת תמצית).
   const [selectedSummaryEmployee, setSelectedSummaryEmployee] = useState(null)
   // העובדת שנפתחה לפרטים במשכורות (מזהה או null — null = רשימת תמצית).
@@ -477,6 +448,56 @@ export default function ManagerHome({ session, onLogout }) {
     }
   }
 
+  // ימים סגורים — לטובת כפתורי הסימון בסיכום (להסתיר ימים סגורים).
+  async function loadClosedDays() {
+    try {
+      const result = await api('getClosedDays', { session: session.session })
+      setClosedDays(Array.isArray(result.closedDays) ? result.closedDays : [])
+    } catch {
+      setClosedDays([])
+    }
+  }
+
+  // סימון יום עבודה לעובדת גלובלית מפרטי העובדת בסיכום (מנהל בלבד).
+  async function markWorkedForEmployee(employeeId, date) {
+    if (markDaySavingId) return
+    setMarkDaySavingId(date)
+    try {
+      await api('markWorkedOnDate', { session: session.session, employeeId, date })
+      await loadSummary(summaryMonth)
+      showToast('היום סומן ✓')
+    } catch (requestError) {
+      showToast(
+        requestError.message === 'ALREADY_STARTED'
+          ? 'כבר קיים דיווח ליום הזה'
+          : requestError.message === 'NO_WORK_SATURDAY'
+            ? 'בשבת לא עובדים'
+            : requestError.message === 'NO_WORK_CLOSED_DAY'
+              ? 'היום סגור — לא ניתן לסמן'
+              : 'לא ניתן לסמן את היום',
+        'error',
+      )
+    } finally {
+      setMarkDaySavingId(null)
+    }
+  }
+
+  // מחיקת סימון נוכחות ידני (עובדת גלובלית) מפרטי העובדת בסיכום.
+  async function deleteWorkedMark(employeeId, record) {
+    if (deleteMarkSavingId) return
+    if (!window.confirm(`למחוק את סימון הנוכחות של ${formatDateLong(record.date)}?`)) return
+    setDeleteMarkSavingId(record.id)
+    try {
+      await api('deleteHistory', { session: session.session, employeeId, recordId: record.id, source: 'attendance' })
+      await loadSummary(summaryMonth)
+      showToast('הסימון נמחק ✓')
+    } catch {
+      showToast('לא ניתן למחוק את הסימון', 'error')
+    } finally {
+      setDeleteMarkSavingId(null)
+    }
+  }
+
   // יומן שינויים — מנהל בלבד. סינון לפי עובדת ו/או חודש.
   async function loadAudit() {
     setAuditLoading(true)
@@ -494,16 +515,6 @@ export default function ManagerHome({ session, onLogout }) {
     }
   }
 
-  // סקירת אישורים לחודשים סגורים — כמה עובדות אישרו בכל חודש.
-  async function loadConfirmationOverview() {
-    try {
-      const result = await api('getConfirmationOverview', { session: session.session })
-      setConfirmationOverview(Array.isArray(result.months) ? result.months : [])
-    } catch {
-      setConfirmationOverview([])
-    }
-  }
-
   // פתיחת נעילה של חודש שאושר — מנהל בלבד. האישור חוזר ל"ממתין",
   // והעובדת צריכה לאשר מחדש אחרי כל שינוי.
   async function unlockSummaryMonth(employeeId) {
@@ -517,7 +528,6 @@ export default function ManagerHome({ session, onLogout }) {
       })
       showToast('הנעילה נפתחה — יש לאשר את החודש מחדש')
       await loadSummary(summaryMonth)
-      await loadConfirmationOverview()
     } catch {
       showToast('לא ניתן לפתוח את הנעילה', 'error')
     } finally {
@@ -583,7 +593,7 @@ export default function ManagerHome({ session, onLogout }) {
     if (tab === 'shifts') loadBoard()
     if (tab === 'today') loadToday()
     if (tab === 'payroll') loadPayroll(payrollMonth)
-    if (tab === 'summary') { loadSummary(summaryMonth); loadConfirmationOverview() }
+    if (tab === 'summary') { loadSummary(summaryMonth); loadClosedDays() }
     if (tab === 'employees') loadEmployees()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, weekOffset, payrollMonth, summaryMonth])
@@ -802,7 +812,6 @@ export default function ManagerHome({ session, onLogout }) {
       monthlySalary: employee.monthlySalary != null ? String(employee.monthlySalary) : '',
       pin: employee.pin || '',
       startDate: employee.startDate || '',
-      startDateText: formatDateDMY(employee.startDate || ''),
       creditPoints: employee.creditPoints != null ? String(employee.creditPoints) : '2.25',
       pensionFund: employee.pensionFund || '',
       hishtalmut: Boolean(employee.hishtalmut),
@@ -842,11 +851,11 @@ export default function ManagerHome({ session, onLogout }) {
       setEmployeeFormError('יש למלא סכום שכר תקין')
       return
     }
-    // תאריך תחילת עבודה נכתב כ-DD/MM/YYYY — חייב להיות תאריך תקין.
-    const startDateText = (employeeForm.startDateText || '').trim()
-    const startDate = startDateText ? parseDMY(startDateText) : ''
-    if (startDateText && !startDate) {
-      setEmployeeFormError('תאריך תחילת עבודה לא תקין — יש להזין בפורמט יום/חודש/שנה (למשל 01/09/2024)')
+    // תאריך תחילת עבודה מגיע מתא תאריך אמיתי (ISO) — אם הוזן,
+    // חייב להיות תאריך תקין.
+    const startDate = employeeForm.startDate || ''
+    if (startDate && !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+      setEmployeeFormError('תאריך תחילת עבודה לא תקין')
       return
     }
 
@@ -877,6 +886,7 @@ export default function ManagerHome({ session, onLogout }) {
         showToast('העובדת נוספה ✓')
       }
       setEmployeeForm(null)
+      scrollToTop()
       await loadEmployees()
     } catch (requestError) {
       setEmployeeFormError(employeeFormErrorMessage(requestError.message))
@@ -1513,7 +1523,7 @@ ${clone.outerHTML}
               <button
                 type="button"
                 className="summary-back"
-                onClick={() => setSelectedSummaryEmployee(null)}
+                onClick={() => { setSelectedSummaryEmployee(null); scrollToTop() }}
               >
                 ‹ חזרה לסיכום
               </button>
@@ -1620,6 +1630,16 @@ ${clone.outerHTML}
                             <strong>{record.start || '—'} – {record.end || '…'}</strong>
                           )}
                           <span>{record.total || ''}</span>
+                          {(!record.start && !record.end) && (
+                            <button
+                              type="button"
+                              className="summary-delete-button"
+                              onClick={() => deleteWorkedMark(employee.employeeId, record)}
+                              disabled={deleteMarkSavingId === record.id}
+                            >
+                              מחיקה
+                            </button>
+                          )}
                         </div>
                       ))}
                       {weekAbsences.map((absence) => (
@@ -1628,6 +1648,27 @@ ${clone.outerHTML}
                           <strong>{absence.note || ''}</strong>
                         </div>
                       ))}
+                      {employee.payType === 'monthly' && week && [0, 1, 2, 3, 4].map((offset) => {
+                        const dayKey = dateKey(addDays(week.sunday, offset))
+                        if (dayKey > dateKey(new Date())) return null
+                        if (weekRecords.some((record) => record.date === dayKey)) return null
+                        if (weekAbsences.some((absence) => absence.from <= dayKey && absence.to >= dayKey)) return null
+                        if (isDateClosed(closedDays, dayKey)) return null
+                        return (
+                          <div className="summary-day missing" key={dayKey}>
+                            <span>{formatDateLong(dayKey)}</span>
+                            <strong>אין דיווח</strong>
+                            <button
+                              type="button"
+                              className="summary-mark-button"
+                              onClick={() => markWorkedForEmployee(employee.employeeId, dayKey)}
+                              disabled={markDaySavingId === dayKey}
+                            >
+                              {markDaySavingId === dayKey ? 'מסמנת…' : '＋ סמן'}
+                            </button>
+                          </div>
+                        )
+                      })}
                     </div>
                     <div className="export-row export-row-tight">
                       <button
@@ -1647,7 +1688,7 @@ ${clone.outerHTML}
               <button
                 type="button"
                 className="summary-back"
-                onClick={() => setAuditOpen(false)}
+                onClick={() => { setAuditOpen(false); scrollToTop() }}
               >
                 ‹ חזרה לסיכום
               </button>
@@ -1720,31 +1761,6 @@ ${clone.outerHTML}
                 </button>
               </div>
 
-              {confirmationOverview.length > 0 && (
-                <section className="confirm-overview" aria-label="אישורי חודשים קודמים">
-                  <div className="confirm-overview-label">אישור שעות לפי חודש — הסטטוס ברשימה הוא של החודש שנבחר:</div>
-                  <div className="confirm-overview-chips">
-                    {confirmationOverview.map((item) => {
-                      const allConfirmed = item.total > 0 && item.confirmed >= item.total
-                      return (
-                        <button
-                          type="button"
-                          key={item.month}
-                          className={`confirm-month-chip ${item.month === summaryMonth ? 'active' : ''}`}
-                          onClick={() => setSummaryMonth(item.month)}
-                          aria-pressed={item.month === summaryMonth}
-                        >
-                          <span>{monthTitle(item.month)}</span>
-                          <small className={allConfirmed ? 'chip-done' : 'chip-pending'}>
-                            {allConfirmed ? 'הכול אושר ✓' : `אושר ${item.confirmed}/${item.total}`}
-                          </small>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </section>
-              )}
-
               <div className="summary-list">
                 {summary.employees.map((employee) => {
                   const confirmation = confirmations[employee.employeeId]
@@ -1786,7 +1802,7 @@ ${clone.outerHTML}
                 <button
                   type="button"
                   className="employee-form-back"
-                  onClick={() => setEmployeeForm(null)}
+                  onClick={() => { setEmployeeForm(null); scrollToTop() }}
                   aria-label="חזרה לרשימת העובדות"
                 >
                   <ArrowBack />
@@ -1830,21 +1846,13 @@ ${clone.outerHTML}
               <label>
                 תאריך תחילת עבודה (לתלוש — ותק)
                 <input
-                  type="text"
-                  inputMode="numeric"
+                  type="date"
                   className="date-input"
-                  dir="ltr"
-                  value={employeeForm.startDateText}
-                  onChange={(event) => {
-                    const text = autoSlashDate(event.target.value)
-                    const parsed = parseDMY(text)
-                    setEmployeeForm({
-                      ...employeeForm,
-                      startDateText: text,
-                      startDate: parsed || (text === '' ? '' : employeeForm.startDate),
-                    })
-                  }}
-                  placeholder="01/09/2024"
+                  value={employeeForm.startDate}
+                  onChange={(event) => setEmployeeForm({
+                    ...employeeForm,
+                    startDate: event.target.value,
+                  })}
                 />
               </label>
               <div className="employee-paytype">
@@ -1980,7 +1988,7 @@ ${clone.outerHTML}
                 // מתעדכן לאחר השמירה אם משנים את תאריך
                 // ההתחלה או את סוג השכר.
                 const preview = computeBalances({
-                  startDate: parseDMY(employeeForm.startDateText) || '',
+                  startDate: employeeForm.startDate || '',
                   vacationUsed: employeeForm.vacationUsed || 0,
                   sickUsed: employeeForm.sickUsed || 0,
                   weeklyWorkdays: Number(employeeForm.weeklyWorkdays) || 5,
@@ -2043,7 +2051,7 @@ ${clone.outerHTML}
               {employeeFormError && <div className="employee-form-error">{employeeFormError}</div>}
 
               <div className="employee-form-actions">
-                <button type="button" className="employee-cancel-button" onClick={() => setEmployeeForm(null)}>
+                <button type="button" className="employee-cancel-button" onClick={() => { setEmployeeForm(null); scrollToTop() }}>
                   ביטול
                 </button>
                 <button type="submit" className="employee-save-button" disabled={employeeFormSaving}>
@@ -2179,7 +2187,7 @@ ${clone.outerHTML}
               <button
                 type="button"
                 className="summary-back"
-                onClick={() => setSelectedPayrollEmployee(null)}
+                onClick={() => { setSelectedPayrollEmployee(null); scrollToTop() }}
               >
                 ‹ חזרה למשכורות
               </button>
@@ -2262,7 +2270,7 @@ ${clone.outerHTML}
           <div className="payslip-sheet" ref={payslipSheetRef}>
             <div className="payslip-topbar no-print">
               <span>תלוש שכר — {payslip.name}</span>
-              <button type="button" className="payslip-topbar-close" onClick={() => setPayslip(null)} aria-label="סגירת תלוש">
+              <button type="button" className="payslip-topbar-close" onClick={() => { setPayslip(null); scrollToTop() }} aria-label="סגירת תלוש">
                 ✕
               </button>
             </div>
@@ -2417,7 +2425,7 @@ ${clone.outerHTML}
               לפני הפקת תלוש רשמי. מס הכנסה מחושב בפועל על בסיס שנתי/מצטבר.
             </p>
             <div className="payslip-actions no-print">
-              <button type="button" className="payslip-close-button" onClick={() => setPayslip(null)}>
+              <button type="button" className="payslip-close-button" onClick={() => { setPayslip(null); scrollToTop() }}>
                 סגירה
               </button>
               <button type="button" className="payslip-print-button" onClick={printPayslip}>
