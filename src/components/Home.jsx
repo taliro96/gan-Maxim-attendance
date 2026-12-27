@@ -965,7 +965,7 @@ export default function Home({
                 {modalSummary.systemPaidDays > 0 && (
                   <div className="confirm-stat confirm-stat-system">
                     <span className="confirm-stat-icon" aria-hidden="true">₪</span>
-                    <strong>{modalSummary.systemPaidDays}</strong><small>{t('systemPaid')}</small>
+                    <strong>{modalSummary.systemPaidDays}</strong><small>{t('systemPaidShort')}</small>
                   </div>
                 )}
               </div>
@@ -999,11 +999,11 @@ export default function Home({
                 <div className="confirm-day-total-row">
                   <span>{t('total')}</span>
                   <strong>
-                    {modalSummary.days} {t('workDays')}
-                    {!isGlobal && ` · ${formatMinutes(modalSummary.totalMinutes)} ${t('hours')}`}
-                    {` · ${modalSummary.vacationDays} ${t('vacationDays')}`}
-                    {` · ${modalSummary.sickDays} ${t('sickDays')}`}
-                    {modalSummary.systemPaidDays > 0 && ` · ${modalSummary.systemPaidDays} ${t('systemPaid')}`}
+                    <span>{modalSummary.days} {t('workDays')}</span>
+                    {!isGlobal && <span>{formatMinutes(modalSummary.totalMinutes)} {t('hours')}</span>}
+                    <span>{modalSummary.vacationDays} {t('vacationDays')}</span>
+                    <span>{modalSummary.sickDays} {t('sickDays')}</span>
+                    {modalSummary.systemPaidDays > 0 && <span>{modalSummary.systemPaidDays} {t('systemPaidShort')}</span>}
                   </strong>
                 </div>
                 {modalConfirmed ? (
