@@ -1160,7 +1160,24 @@ function getPayroll(db, params) {
     .filter((item) => item.active)
     .map((employee) => computeMonth(db, employee, month))
   const totalPay = Math.round(employees.reduce((sum, item) => sum + item.pay, 0) * 100) / 100
-  return { month, employees, totalPay }
+  // נטו לכל עובדת ולחודש — מאותו מנוע תלושים כמו getPayrollFull,
+  // כדי שהשורה התמציתית וסרגל הסיכום יציגו נטו בלי קריאה נוספת.
+  let totalNet = 0
+  for (const employee of db.employees.filter((item) => item.active)) {
+    const summary = employees.find((item) => item.employeeId === employee.id)
+    const ytd = computeYearToDate(db, employee, month.slice(0, 4), month.slice(5, 7))
+    const payslip = buildPayslip({
+      employee,
+      employer: db.employer || defaultEmployer(),
+      month,
+      monthSummary: summary,
+      ytd,
+    })
+    const net = round2(payslip.deductions.net)
+    summary.net = net
+    totalNet = round2(totalNet + net)
+  }
+  return { month, employees, totalPay, totalNet }
 }
 
 // סיכום חודשי לכל עובדת: סה״כ שעות, היעדרויות, והנוכחות שהיא הזינה.

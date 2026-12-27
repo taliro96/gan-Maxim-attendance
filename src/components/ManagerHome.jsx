@@ -268,6 +268,8 @@ export default function ManagerHome({ session, onLogout }) {
   const [confirmations, setConfirmations] = useState({})
   // העובדת שנפתחה לפרטים בסיכום (מזהה או null — null = רשימת תמצית).
   const [selectedSummaryEmployee, setSelectedSummaryEmployee] = useState(null)
+  // העובדת שנפתחה לפרטים במשכורות (מזהה או null — null = רשימת תמצית).
+  const [selectedPayrollEmployee, setSelectedPayrollEmployee] = useState(null)
   // אינדקס השבוע המוצג בימי הנוכחות של כל עובדת בסיכום (שבוע אחד בכל פעם).
   const [summaryWeekIndex, setSummaryWeekIndex] = useState({})
   const [employees, setEmployees] = useState([])
@@ -458,6 +460,11 @@ export default function ManagerHome({ session, onLogout }) {
     setSummaryWeekIndex({})
     setSelectedSummaryEmployee(null)
   }, [summaryMonth])
+
+  // מעבר חודש במשכורות סוגר פרטי עובדת פתוחים.
+  useEffect(() => {
+    setSelectedPayrollEmployee(null)
+  }, [payrollMonth])
 
   function shiftFor(employeeId, key) {
     return shifts.find((item) => item.employeeId === employeeId && item.date === key)
@@ -741,39 +748,6 @@ export default function ManagerHome({ session, onLogout }) {
     } catch {
       showToast('לא ניתן להשבית את העובדת', 'error')
     }
-  }
-
-  function employeeDetails(employeeId) {
-    return employees.find((item) => item.id === employeeId) || null
-  }
-
-  function downloadPayrollCsv() {
-    if (!payroll) return
-    const header = ['שם', 'ת.ז.', 'ימי עבודה', 'סה״כ שעות', 'תעריף שעתי', 'שכר חודשי קבוע', 'ימי חופשה', 'ימי מחלה', 'שכר ברוטו']
-    const rows = payroll.employees.map((employee) => {
-      const details = employeeDetails(employee.employeeId)
-      return [
-        employee.name,
-        details?.idNumber || '',
-        employee.daysWorked,
-        formatHours(employee.totalHours),
-        employee.payType === 'hourly' ? employee.hourlyRate : '',
-        employee.payType === 'monthly' ? employee.monthlySalary : '',
-        employee.vacationDays,
-        employee.sickDays,
-        employee.pay,
-      ]
-    })
-    const csv = '\uFEFF' + [header, ...rows].map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `משכורות-${payroll.month}.csv`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   function downloadWorkbook(workbook, filename) {
@@ -1084,6 +1058,22 @@ ${clone.outerHTML}
           </button>
         ))}
       </nav>
+      {tab === 'payroll' && payroll && (
+        <div className="payroll-total-bar" aria-label="סיכום משכורות החודש">
+          <span>
+            סה״כ ברוטו
+            <strong>{ils.format(payroll.totalPay)}</strong>
+          </span>
+          <span>
+            סה״כ נטו
+            <strong>{ils.format(payroll.totalNet ?? 0)}</strong>
+          </span>
+          <span>
+            עובדות
+            <strong>{payroll.employees.length}</strong>
+          </span>
+        </div>
+      )}
       </div>
 
       {loading && <div className="history-state">טוען…</div>}
@@ -1480,13 +1470,6 @@ ${clone.outerHTML}
                     <div className="export-row export-row-tight">
                       <button
                         type="button"
-                        className="summary-excel-button"
-                        onClick={() => downloadHoursExcel(employee, false)}
-                      >
-                        קובץ סיכום שעות (Excel)
-                      </button>
-                      <button
-                        type="button"
                         className="summary-share-button"
                         onClick={() => downloadHoursExcel(employee, true)}
                       >
@@ -1506,9 +1489,6 @@ ${clone.outerHTML}
               </div>
 
               <div className="export-row">
-                <button type="button" className="payroll-csv-button" onClick={() => downloadAllHoursExcel(false)}>
-                  ייצוא סיכום שעות — כל העובדות (Excel)
-                </button>
                 <button type="button" className="payroll-share-button" onClick={() => downloadAllHoursExcel(true)}>
                   שיתוף (Excel)
                 </button>
@@ -1892,7 +1872,11 @@ ${clone.outerHTML}
               </button>
               <div className="employee-list">
                 {employees.map((employee) => (
-                  <article className={`employee-card ${employee.active ? '' : 'inactive'}`} key={employee.id}>
+                  <article
+                    className={`employee-card ${employee.active ? '' : 'inactive'}`}
+                    key={employee.id}
+                    onClick={() => openEditEmployee(employee)}
+                  >
                     <div className="employee-card-main">
                       <strong>{employee.name}</strong>
                       <span>
@@ -1914,7 +1898,10 @@ ${clone.outerHTML}
                       <button
                         type="button"
                         className="employee-pin-button"
-                        onClick={() => setShownPins((current) => ({ ...current, [employee.id]: !current[employee.id] }))}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setShownPins((current) => ({ ...current, [employee.id]: !current[employee.id] }))
+                        }}
                       >
                         קוד: {shownPins[employee.id] ? employee.pin : '••••'}
                       </button>
@@ -1932,57 +1919,85 @@ ${clone.outerHTML}
 
       {!loading && tab === 'payroll' && payroll && (
         <section className="page-content manager-content">
-          <div className="manager-week-nav">
-            <button type="button" onClick={() => setPayrollMonth((value) => shiftMonth(value, -1))} aria-label="חודש קודם">‹</button>
-            <h2>{monthTitle(payroll.month)}</h2>
-            <button type="button" onClick={() => setPayrollMonth((value) => shiftMonth(value, 1))} aria-label="חודש הבא">›</button>
-          </div>
+          {selectedPayrollEmployee ? (
+            <div className="summary-detail">
+              <button
+                type="button"
+                className="summary-back"
+                onClick={() => setSelectedPayrollEmployee(null)}
+              >
+                ‹ חזרה למשכורות
+              </button>
+              {(() => {
+                const employee = payroll.employees.find((item) => item.employeeId === selectedPayrollEmployee)
+                if (!employee) return null
+                return (
+                  <article className="payroll-card" key={employee.employeeId}>
+                    <div className="payroll-card-head">
+                      <strong>{employee.name}</strong>
+                      <span className="payroll-pay">{ils.format(employee.pay)}</span>
+                    </div>
+                    <div className="payroll-card-rows">
+                      <div><span>ימי עבודה</span><strong>{employee.daysWorked}</strong></div>
+                      <div><span>סה״כ שעות</span><strong>{employee.payType === 'monthly' ? '—' : formatHours(employee.totalHours)}</strong></div>
+                      <div>
+                        <span>{employee.payType === 'monthly' ? 'שכר חודשי קבוע' : `תעריף שעתי · ${ils.format(employee.hourlyRate)}`}</span>
+                        <strong>{employee.payType === 'monthly' ? ils.format(employee.monthlySalary) : `${employee.totalHours} שעות`}</strong>
+                      </div>
+                      <div><span>ימי חופשה</span><strong>{employee.vacationDays}</strong></div>
+                      <div><span>ימי מחלה</span><strong>{employee.sickDays}</strong></div>
+                    </div>
+                    <button
+                      type="button"
+                      className="payslip-open-button"
+                      onClick={() => openPayslip(employee.employeeId, payroll.month)}
+                      disabled={payslipLoading}
+                    >
+                      {payslipLoading ? 'טוען תלוש…' : 'תלוש שכר'}
+                    </button>
+                  </article>
+                )
+              })()}
+            </div>
+          ) : (
+            <>
+              <div className="manager-week-nav">
+                <button type="button" onClick={() => setPayrollMonth((value) => shiftMonth(value, -1))} aria-label="חודש קודם">‹</button>
+                <h2>{monthTitle(payroll.month)}</h2>
+                <button type="button" onClick={() => setPayrollMonth((value) => shiftMonth(value, 1))} aria-label="חודש הבא">›</button>
+              </div>
 
-          <button type="button" className="payroll-csv-button" onClick={downloadPayrollCsv}>
-            הורדת טבלת משכורות (CSV)
-          </button>
-          <div className="export-row">
-            <button type="button" className="payroll-excel-button" onClick={() => downloadPayrollExcel(false)}>
-              ייצוא לאקסל — כל העובדות
-            </button>
-            <button type="button" className="payroll-share-button" onClick={() => downloadPayrollExcel(true)}>
-              שיתוף (Excel)
-            </button>
-          </div>
-
-          <div className="payroll-list">
-            {payroll.employees.map((employee) => (
-              <article className="payroll-card" key={employee.employeeId}>
-                <div className="payroll-card-head">
-                  <strong>{employee.name}</strong>
-                  <span className="payroll-pay">{ils.format(employee.pay)}</span>
-                </div>
-                <div className="payroll-card-rows">
-                  <div><span>ימי עבודה</span><strong>{employee.daysWorked}</strong></div>
-                  <div><span>סה״כ שעות</span><strong>{formatHours(employee.totalHours)}</strong></div>
-                  <div>
-                    <span>{employee.payType === 'monthly' ? 'שכר חודשי קבוע' : `תעריף שעתי · ${ils.format(employee.hourlyRate)}`}</span>
-                    <strong>{employee.payType === 'monthly' ? ils.format(employee.monthlySalary) : `${employee.totalHours} שעות`}</strong>
-                  </div>
-                  <div><span>ימי חופשה</span><strong>{employee.vacationDays}</strong></div>
-                  <div><span>ימי מחלה</span><strong>{employee.sickDays}</strong></div>
-                </div>
-                <button
-                  type="button"
-                  className="payslip-open-button"
-                  onClick={() => openPayslip(employee.employeeId, payroll.month)}
-                  disabled={payslipLoading}
-                >
-                  {payslipLoading ? 'טוען תלוש…' : 'תלוש שכר'}
+              <div className="export-row">
+                <button type="button" className="payroll-share-button" onClick={() => downloadPayrollExcel(true)}>
+                  שיתוף (Excel)
                 </button>
-              </article>
-            ))}
-          </div>
+              </div>
 
-          <div className="payroll-total">
-            <span>סה״כ לתשלום החודש</span>
-            <strong>{ils.format(payroll.totalPay)}</strong>
-          </div>
+              <div className="payroll-list">
+                {payroll.employees.map((employee) => (
+                  <button
+                    type="button"
+                    className="summary-row"
+                    key={employee.employeeId}
+                    onClick={() => setSelectedPayrollEmployee(employee.employeeId)}
+                  >
+                    <span className="summary-row-main">
+                      <strong>{employee.name}</strong>
+                      <small>
+                        {employee.daysWorked} ימי עבודה
+                        {employee.payType === 'monthly' ? '' : ` · ${formatHours(employee.totalHours)} שעות`}
+                      </small>
+                    </span>
+                    <span className="summary-row-side">
+                      <span className="payroll-row-pay">{ils.format(employee.pay)}</span>
+                      <span className="payroll-row-net">נטו {ils.format(employee.net ?? 0)}</span>
+                    </span>
+                    <span className="summary-row-chevron" aria-hidden="true">‹</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </section>
       )}
 
