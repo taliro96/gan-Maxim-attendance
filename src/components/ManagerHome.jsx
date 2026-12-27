@@ -53,6 +53,35 @@ function formatDateFull(date) {
   return new Intl.DateTimeFormat('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)
 }
 
+// תאריך ISO לתצוגה DD/MM/YYYY (שדה טקסט — כדי שהתאריך ייראה
+// תמיד כך, ולא בפורמט המקומי של הדפדפן/הטלפון).
+function formatDateDMY(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return ''
+  const [year, month, day] = iso.split('-')
+  return `${day}/${month}/${year}`
+}
+
+// פענוח DD/MM/YYYY (מקבל גם נקודות ומקפים) ל-ISO, או null.
+function parseDMY(value) {
+  const match = String(value || '').trim().match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/)
+  if (!match) return null
+  const day = Number(match[1])
+  const month = Number(match[2])
+  const year = Number(match[3])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  const date = new Date(year, month - 1, day)
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null
+  return `${year}-${pad(month)}-${pad(day)}`
+}
+
+// הוספת לוכסנים אוטומטית בזמן הקלדת תאריך (DD/MM/YYYY).
+function autoSlashDate(value) {
+  const digits = String(value || '').replace(/\D/g, '').slice(0, 8)
+  if (digits.length <= 2) return digits
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
+}
+
 function isDateClosed(closedDays, key) {
   return (closedDays || []).some((item) => {
     const from = String(item.from || item.date || '')
@@ -299,8 +328,11 @@ export default function ManagerHome({ session, onLogout }) {
   const [auditOpen, setAuditOpen] = useState(false)
   const [auditLog, setAuditLog] = useState([])
   const [auditEmployee, setAuditEmployee] = useState('')
-  const [auditMonth, setAuditMonth] = useState('')
+  const [auditMonth, setAuditMonth] = useState(currentMonthKey)
   const [auditLoading, setAuditLoading] = useState(false)
+  // סקירת אישורים לחודשים סגורים — כדי שהמנהל יראה בקלות איזה
+  // חודש אושר (הסטטוס ברשימה מתייחס תמיד לחודש המוצג).
+  const [confirmationOverview, setConfirmationOverview] = useState([])
   const [unlockSaving, setUnlockSaving] = useState(false)
   // העובדת שנפתחה לפרטים בסיכום (מזהה או null — null = רשימת תמצית).
   const [selectedSummaryEmployee, setSelectedSummaryEmployee] = useState(null)
@@ -462,6 +494,16 @@ export default function ManagerHome({ session, onLogout }) {
     }
   }
 
+  // סקירת אישורים לחודשים סגורים — כמה עובדות אישרו בכל חודש.
+  async function loadConfirmationOverview() {
+    try {
+      const result = await api('getConfirmationOverview', { session: session.session })
+      setConfirmationOverview(Array.isArray(result.months) ? result.months : [])
+    } catch {
+      setConfirmationOverview([])
+    }
+  }
+
   // פתיחת נעילה של חודש שאושר — מנהל בלבד. האישור חוזר ל"ממתין",
   // והעובדת צריכה לאשר מחדש אחרי כל שינוי.
   async function unlockSummaryMonth(employeeId) {
@@ -475,6 +517,7 @@ export default function ManagerHome({ session, onLogout }) {
       })
       showToast('הנעילה נפתחה — יש לאשר את החודש מחדש')
       await loadSummary(summaryMonth)
+      await loadConfirmationOverview()
     } catch {
       showToast('לא ניתן לפתוח את הנעילה', 'error')
     } finally {
@@ -540,7 +583,7 @@ export default function ManagerHome({ session, onLogout }) {
     if (tab === 'shifts') loadBoard()
     if (tab === 'today') loadToday()
     if (tab === 'payroll') loadPayroll(payrollMonth)
-    if (tab === 'summary') loadSummary(summaryMonth)
+    if (tab === 'summary') { loadSummary(summaryMonth); loadConfirmationOverview() }
     if (tab === 'employees') loadEmployees()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, weekOffset, payrollMonth, summaryMonth])
@@ -1610,26 +1653,40 @@ ${clone.outerHTML}
               </button>
               <h2 className="manager-section-title">היסטוריית שינויים</h2>
               <div className="audit-filters">
-                <select
-                  value={auditEmployee}
-                  onChange={(event) => setAuditEmployee(event.target.value)}
-                  aria-label="עובדת"
-                >
-                  <option value="">כל העובדות</option>
-                  {summary.employees.map((item) => (
-                    <option key={item.employeeId} value={item.employeeId}>{item.name}</option>
-                  ))}
-                </select>
-                <input
-                  type="month"
-                  value={auditMonth}
-                  onChange={(event) => setAuditMonth(event.target.value)}
-                  aria-label="חודש"
-                />
-                {auditMonth && (
-                  <button type="button" className="audit-clear" onClick={() => setAuditMonth('')} aria-label="ניקוי חודש">×</button>
-                )}
+                <label className="audit-filter-field">
+                  <span>עובדת</span>
+                  <select
+                    value={auditEmployee}
+                    onChange={(event) => setAuditEmployee(event.target.value)}
+                    aria-label="עובדת"
+                  >
+                    <option value="">כל העובדות</option>
+                    {summary.employees.map((item) => (
+                      <option key={item.employeeId} value={item.employeeId}>{item.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="audit-filter-field">
+                  <span>חודש</span>
+                  <div className="audit-month-input">
+                    <input
+                      type="month"
+                      value={auditMonth}
+                      onChange={(event) => setAuditMonth(event.target.value)}
+                      aria-label="חודש"
+                    />
+                    {auditMonth && (
+                      <button type="button" className="audit-clear" onClick={() => setAuditMonth('')} aria-label="ניקוי חודש">×</button>
+                    )}
+                  </div>
+                  <small>{auditMonth ? monthTitle(auditMonth) : 'כל החודשים'}</small>
+                </label>
               </div>
+              {!auditLoading && auditLog.length > 0 && (
+                <p className="audit-count">
+                  {auditLog.length} שינויים{auditMonth ? ` · ${monthTitle(auditMonth)}` : ''}
+                </p>
+              )}
               {auditLoading ? (
                 <p className="summary-empty">טוענת…</p>
               ) : auditLog.length === 0 ? (
@@ -1662,6 +1719,31 @@ ${clone.outerHTML}
                   היסטוריית שינויים
                 </button>
               </div>
+
+              {confirmationOverview.length > 0 && (
+                <section className="confirm-overview" aria-label="אישורי חודשים קודמים">
+                  <div className="confirm-overview-label">אישור שעות לפי חודש — הסטטוס ברשימה הוא של החודש שנבחר:</div>
+                  <div className="confirm-overview-chips">
+                    {confirmationOverview.map((item) => {
+                      const allConfirmed = item.total > 0 && item.confirmed >= item.total
+                      return (
+                        <button
+                          type="button"
+                          key={item.month}
+                          className={`confirm-month-chip ${item.month === summaryMonth ? 'active' : ''}`}
+                          onClick={() => setSummaryMonth(item.month)}
+                          aria-pressed={item.month === summaryMonth}
+                        >
+                          <span>{monthTitle(item.month)}</span>
+                          <small className={allConfirmed ? 'chip-done' : 'chip-pending'}>
+                            {allConfirmed ? 'הכול אושר ✓' : `אושר ${item.confirmed}/${item.total}`}
+                          </small>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </section>
+              )}
 
               <div className="summary-list">
                 {summary.employees.map((employee) => {
