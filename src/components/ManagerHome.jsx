@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx'
 import { api } from '../api'
 import { scrollToTop } from '../utils/scroll'
 import { computeBalances } from '../payroll.js'
-import { ArrowBack } from './Icons'
+import { ArrowBack, PencilIcon, TrashIcon } from './Icons'
 
 const KIND_LABELS = { full: 'מלאה', morning: 'בוקר', afternoon: 'צהריים' }
 const KIND_ORDER = [null, 'full', 'morning', 'afternoon']
@@ -516,17 +516,19 @@ export default function ManagerHome({ session, onLogout }) {
     }
   }
 
-  // פתיחת טופס "הוספת דיווח" ידני לעובדת שעתית — השעות כבר מלאות
-  // בברירת המחדל של משמרת מלאה (07:30–16:45), המנהל רק מאשר/מתקן.
-  function openManualEntry(employee, dayKey) {
+  // פתיחת טופס דיווח ידני לעובדת שעתית. בלי רשומה — הוספה חדשה
+  // והשעות כבר מלאות בברירת המחדל של משמרת מלאה (07:30–16:45);
+  // עם רשומה קיימת — עריכה, והטופס מלא בשעות הקיימות.
+  function openManualEntry(employee, dayKey, record) {
     setManualError('')
     setManualEntry({
       employeeId: employee.employeeId,
       employeeName: employee.name,
       date: dayKey,
-      start: '07:30',
-      end: '16:45',
-      note: '',
+      start: record ? (record.start || '07:30') : '07:30',
+      end: record ? (record.end || '16:45') : '16:45',
+      note: record ? (record.note || '') : '',
+      recordId: record ? record.id : null,
     })
   }
 
@@ -550,10 +552,11 @@ export default function ManagerHome({ session, onLogout }) {
         start: manualEntry.start,
         end: manualEntry.end,
         note: manualEntry.note,
+        recordId: manualEntry.recordId || undefined,
       })
       await loadSummary(summaryMonth)
       setManualEntry(null)
-      showToast('הדיווח נשמר ✓')
+      showToast(manualEntry.recordId ? 'הדיווח עודכן ✓' : 'הדיווח נשמר ✓')
     } catch (requestError) {
       setManualError(
         requestError.message === 'NO_WORK_SATURDAY'
@@ -844,6 +847,10 @@ export default function ManagerHome({ session, onLogout }) {
     const from = closedPickStart
     const to = closedPickEnd || closedPickStart
     if (!from || closedDaySaving) return
+    if (!closedDayReason.trim()) {
+      showToast('יש להזין סיבה ליום הסגור', 'error')
+      return
+    }
     setClosedDaySaving(true)
     try {
       const result = await api('addClosedDay', {
@@ -865,8 +872,13 @@ export default function ManagerHome({ session, onLogout }) {
       clearClosedPick()
       setClosedDayReason('')
       showToast(wasMerged ? 'הטווח מוזג עם ימים סגורים קיימים ✓' : from === to ? 'יום סגור נוסף ✓' : 'טווח ימים סגורים נוסף ✓')
-    } catch {
-      showToast('לא ניתן להוסיף — בדקי שהתאריכים תקינים ושהטווח לא כולל רק שבת', 'error')
+    } catch (requestError) {
+      showToast(
+        requestError.message === 'MISSING_CLOSED_DAY_REASON'
+          ? 'יש להזין סיבה ליום הסגור'
+          : 'לא ניתן להוסיף — בדקי שהתאריכים תקינים ושהטווח לא כולל רק שבת',
+        'error',
+      )
     } finally {
       setClosedDaySaving(false)
     }
@@ -1550,19 +1562,20 @@ ${clone.outerHTML}
                         : `נבחר: ${formatClosedRange(closedPickStart, closedPickEnd)}`}
                   </span>
                   {closedPickStart && (
-                    <button type="button" className="mini-cal-clear" onClick={clearClosedPick}>
-                      ניקוי
+                    <button type="button" className="mini-cal-clear" onClick={clearClosedPick} title="ניקוי הבחירה" aria-label="ניקוי הבחירה">
+                      ×
                     </button>
                   )}
                 </p>
               </div>
               <label>
-                סיבה (אופציונלי)
+                סיבה *
                 <input
                   type="text"
                   value={closedDayReason}
                   placeholder="למשל: חג, חופשת חנוכה"
                   onChange={(event) => setClosedDayReason(event.target.value)}
+                  required
                 />
               </label>
               <button type="submit" disabled={closedDaySaving || !closedPickStart}>
@@ -1754,18 +1767,33 @@ ${clone.outerHTML}
                             <strong>{record.start || '—'} – {record.end || '…'}</strong>
                           )}
                           <span>{record.total || ''}</span>
-                          <button
-                            type="button"
-                            className="summary-delete-button"
-                            onClick={() => deleteWorkedMark(employee.employeeId, record)}
-                            disabled={deleteMarkSavingId === record.id}
-                          >
-                            מחיקה
-                          </button>
+                          <span className="summary-day-actions">
+                            {employee.payType !== 'monthly' && (
+                              <button
+                                type="button"
+                                className="summary-icon-button edit"
+                                onClick={() => openManualEntry(employee, record.date, record)}
+                                title="עריכת דיווח"
+                                aria-label={`עריכת דיווח ${formatDateLong(record.date)}`}
+                              >
+                                <PencilIcon />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="summary-icon-button delete"
+                              onClick={() => deleteWorkedMark(employee.employeeId, record)}
+                              disabled={deleteMarkSavingId === record.id}
+                              title="מחיקת דיווח"
+                              aria-label={`מחיקת דיווח ${formatDateLong(record.date)}`}
+                            >
+                              <TrashIcon />
+                            </button>
+                          </span>
                         </div>
                       ))}
                       {weekAbsences.map((absence) => (
-                        <div className="summary-day absence" key={absence.id}>
+                        <div className={`summary-day absence ${absence.type === 'מחלה' ? 'sick' : 'vacation'}`} key={absence.id}>
                           <span>{absence.type} · {formatDateLong(absence.from)}{absence.to !== absence.from ? ` – ${formatDateLong(absence.to)}` : ''}</span>
                           <strong>{absence.note || ''}</strong>
                         </div>
@@ -1782,13 +1810,15 @@ ${clone.outerHTML}
                             <strong>אין דיווח</strong>
                             <button
                               type="button"
-                              className="summary-mark-button"
+                              className="summary-icon-button mark"
                               onClick={() => (employee.payType === 'monthly'
                                 ? markWorkedForEmployee(employee.employeeId, dayKey)
                                 : openManualEntry(employee, dayKey))}
                               disabled={markDaySavingId === dayKey}
+                              title="סימון יום עבודה"
+                              aria-label={`סימון יום עבודה ${formatDateLong(dayKey)}`}
                             >
-                              {markDaySavingId === dayKey ? 'מסמנת…' : '＋ סמן'}
+                              {markDaySavingId === dayKey ? '…' : '＋'}
                             </button>
                           </div>
                         )
@@ -2574,7 +2604,7 @@ ${clone.outerHTML}
         <div className="confirm-modal-backdrop" role="dialog" aria-label="הוספת דיווח">
           <div className="confirm-modal">
             <div className="confirm-modal-header">
-              <h2>הוספת דיווח · {manualEntry.employeeName}</h2>
+              <h2>{manualEntry.recordId ? 'עריכת דיווח' : 'הוספת דיווח'} · {manualEntry.employeeName}</h2>
               <button type="button" className="confirm-modal-close" onClick={closeManualEntry} aria-label="סגירה">×</button>
             </div>
             <form className="calendar-editor" onSubmit={saveManualEntry}>

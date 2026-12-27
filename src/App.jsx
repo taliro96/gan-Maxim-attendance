@@ -19,7 +19,6 @@ import EndWork from './components/EndWork'
 import History from './components/History'
 import LeaveRequest from './components/LeaveRequest'
 import Profile from './components/Profile'
-import ThankYou from './components/ThankYou'
 import MyShifts from './components/MyShifts'
 import ManagerHome from './components/ManagerHome'
 import About from './components/About'
@@ -372,7 +371,9 @@ export default function App() {
       const nextStatus = result.status || null
       setStatus(nextStatus)
       cacheStatus(session.employeeId, nextStatus)
-      setScreen('thankYou')
+      // בלי מסך ביניים: חוזרים ישירות לבית עם הודעה קצרה.
+      setScreen('home')
+      setSuccessMessage(t('endWorkSaved'))
     } catch (requestError) {
       setError(
         requestError.message === 'NO_OPEN_SHIFT'
@@ -643,12 +644,24 @@ export default function App() {
       )
     }
 
+    // מסך "תודה על היום" הוסר — כל מסך לא מוכר חוזר לבית.
     return (
-      <ThankYou
-        status={status}
-        onHome={() => setScreen('home')}
-        onMenu={openMenu}
-      />
+      <Home
+          session={session}
+          status={status}
+          statusLoading={statusLoading}
+          loading={loading}
+          error={error}
+          successMessage={successMessage}
+          onCloseSuccess={closeSuccessMessage}
+          onCloseError={closeErrorMessage}
+          onStart={startWork}
+          onEnd={endWork}
+          onMarkWorked={markWorked}
+          onUnmarkWorked={unmarkWorked}
+          onMenu={openMenu}
+          onShifts={() => openShifts('home')}
+        />
     )
   }
 

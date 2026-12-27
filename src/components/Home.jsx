@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import BrandHeader from './BrandHeader'
-import { ClockIcon, CalendarXIcon, ShiftsIcon } from './Icons'
+import { ClockIcon, CalendarXIcon, ShiftsIcon, PencilIcon, TrashIcon } from './Icons'
 import { useLang, absenceTypeLabel, displayNote, WEEKDAY_SHORT, fmtMonthYear, fmtFullDate, fmtShortDate } from '../i18n'
 
 function isSaturdayKey(key) {
@@ -726,7 +726,7 @@ export default function Home({
                   {!isSaturday && !isClosed && kind === 'attendance' && <span className="calendar-day-dot attendance" />}
                   {!isSaturday && !isClosed && kind === 'marked' && <span className="calendar-day-symbol marked">✓</span>}
                   {!isSaturday && !isClosed && kind === 'none' && !cell.outside && <span className="calendar-day-dot none" />}
-                  {!isSaturday && !isClosed && kind === 'vacation' && <span className="calendar-day-symbol vacation">☂</span>}
+                  {!isSaturday && !isClosed && kind === 'vacation' && <span className="calendar-day-symbol vacation">🏖️</span>}
                   {!isSaturday && !isClosed && kind === 'sick' && <span className="calendar-day-symbol sick">✚</span>}
                 </button>
               )
@@ -739,7 +739,7 @@ export default function Home({
             ) : (
               <span><i className="legend-dot attendance" /> {t('legendAttendance')}</span>
             )}
-            <span><i className="legend-symbol vacation">☂</i> {t('legendVacation')}</span>
+            <span><i className="legend-symbol vacation">🏖️</i> {t('legendVacation')}</span>
             <span><i className="legend-symbol sick">✚</i> {t('legendSick')}</span>
             <span><i className="legend-dot none" /> {t('legendNoReport')}</span>
             <span><i className="legend-swatch saturday" /> {t('legendSaturday')}</span>
@@ -792,10 +792,10 @@ export default function Home({
                 {selectedRecords.length === 0 ? (
                   <div className="calendar-empty-day"><span>○</span><strong>{t('noReportToday')}</strong></div>
                 ) : selectedRecords.map((item, index) => (
-                  <article className={`calendar-detail-card ${item.source === 'absence' ? 'absence-detail' : 'attendance-detail'}`} key={`${item.id || item.source}-${index}`}>
+                  <article className={`calendar-detail-card ${item.source === 'absence' ? `absence-detail ${item.absenceType === 'מחלה' ? 'absence-sick' : 'absence-vacation'}` : 'attendance-detail'}`} key={`${item.id || item.source}-${index}`}>
                     {item.source === 'absence' ? (
                       <>
-                        <div className="detail-title"><span>{item.absenceType === 'מחלה' ? '✚' : '☂'}</span><strong>{absenceTypeLabel(item.absenceType, t)}</strong></div>
+                        <div className="detail-title"><span>{item.absenceType === 'מחלה' ? '✚' : '🏖️'}</span><strong>{absenceTypeLabel(item.absenceType, t)}</strong></div>
                         <div className="detail-row"><span>{t('period')}</span><strong>{formatDate(item.from, lang)}{item.to && item.to !== item.from ? ` – ${formatDate(item.to, lang)}` : ''}</strong></div>
                         {item.note && <div className="detail-note">{displayNote(item.note, t)}</div>}
                       </>
@@ -817,9 +817,9 @@ export default function Home({
                     {!selectedLocked && (
                       <div className="calendar-detail-actions">
                         {!(isGlobal && item.source === 'attendance') && !isMarkedRecord(item) && (
-                          <button type="button" className="calendar-edit-button" onClick={() => openEdit(item)}>{t('edit')}</button>
+                          <button type="button" className="calendar-edit-button" onClick={() => openEdit(item)} title={t('edit')} aria-label={t('edit')}><PencilIcon /></button>
                         )}
-                        <button type="button" className="calendar-delete-button" onClick={() => requestDelete(item)}>{t('delete')}</button>
+                        <button type="button" className="calendar-delete-button" onClick={() => requestDelete(item)} title={t('delete')} aria-label={t('delete')}><TrashIcon /></button>
                       </div>
                     )}
                   </article>
@@ -951,7 +951,7 @@ export default function Home({
                   </div>
                 )}
                 <div className="confirm-stat confirm-stat-vacation">
-                  <span className="confirm-stat-icon" aria-hidden="true">☂</span>
+                  <span className="confirm-stat-icon" aria-hidden="true">🏖️</span>
                   <strong>{modalSummary.vacationDays}</strong><small>{t('vacationDays')}</small>
                 </div>
                 <div className="confirm-stat confirm-stat-sick">

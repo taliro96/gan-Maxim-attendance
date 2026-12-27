@@ -45,21 +45,20 @@ export function ClockIcon({ className }) {
   )
 }
 
-// לוח שנה ורוד מלא עם תג עגול — "הזנת היעדרות".
-// עיצוב רך ומלא (לא קו מתאר): גוף ורוד בהיר, פס עליון ורוד כהה,
-// טבעות, נקודות יומן, ותג עיגול לבן עם X ורוד בפינה.
+// לוח שנה כחול-נייבי מלא עם תג עגול — "הזנת היעדרות".
+// היעדרות בצבע ניטרלי כהה (נייבי), לא בוורוד של יום סגור.
 export function CalendarXIcon({ className }) {
   return (
     <span className={`home-action-icon calendar-x-icon ${className || ''}`}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="3" y="5" width="18" height="16" rx="4" fill="#ffe3ec" stroke="#ef5573" strokeWidth="1.6" />
-        <path d="M3 9a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v1H3V9z" fill="#f472a0" />
-        <path d="M8 2.8v3M16 2.8v3" stroke="#ef5573" strokeWidth="1.8" strokeLinecap="round" />
-        <circle cx="8" cy="14" r="1.1" fill="#ef5573" />
-        <circle cx="11.5" cy="14" r="1.1" fill="#ef5573" />
-        <circle cx="8" cy="17.5" r="1.1" fill="#ef5573" />
-        <circle cx="17.5" cy="17.5" r="5" fill="#ffffff" stroke="#ef5573" strokeWidth="1.6" />
-        <path d="M15.8 15.8l3.4 3.4M19.2 15.8l-3.4 3.4" stroke="#ef5573" strokeWidth="1.8" strokeLinecap="round" />
+        <rect x="3" y="5" width="18" height="16" rx="4" fill="#e8eef5" stroke="#173456" strokeWidth="1.6" />
+        <path d="M3 9a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v1H3V9z" fill="#173456" />
+        <path d="M8 2.8v3M16 2.8v3" stroke="#173456" strokeWidth="1.8" strokeLinecap="round" />
+        <circle cx="8" cy="14" r="1.1" fill="#173456" />
+        <circle cx="11.5" cy="14" r="1.1" fill="#173456" />
+        <circle cx="8" cy="17.5" r="1.1" fill="#173456" />
+        <circle cx="17.5" cy="17.5" r="5" fill="#ffffff" stroke="#173456" strokeWidth="1.6" />
+        <path d="M15.8 15.8l3.4 3.4M19.2 15.8l-3.4 3.4" stroke="#173456" strokeWidth="1.8" strokeLinecap="round" />
       </svg>
     </span>
   )
@@ -75,6 +74,32 @@ export function ShiftsIcon({ className }) {
         <path d="M8 3v4M16 3v4" />
         <path d="M8 14h8" />
         <path d="M8 17.5h5" />
+      </Svg>
+    </span>
+  )
+}
+
+// עיפרון — עריכה
+export function PencilIcon({ className }) {
+  return (
+    <span className={`action-icon ${className || ''}`}>
+      <Svg>
+        <path d="M4 20l1.2-4.2L16.6 4.4a2.1 2.1 0 0 1 3 3L8.2 18.8 4 20z" />
+        <path d="M13.5 7.5l3 3" />
+      </Svg>
+    </span>
+  )
+}
+
+// פח — מחיקה
+export function TrashIcon({ className }) {
+  return (
+    <span className={`action-icon ${className || ''}`}>
+      <Svg>
+        <path d="M4 7h16" />
+        <path d="M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7" />
+        <path d="M6.5 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7" />
+        <path d="M10 11v6M14 11v6" />
       </Svg>
     </span>
   )

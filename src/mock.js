@@ -985,6 +985,33 @@ function saveManual(db, params) {
   // (למנהל מותר — requireMonthUnlocked מדלג על מנהל.)
   requireMonthUnlocked(db, session, targetEmployeeId, String(params.date).slice(0, 7))
 
+  // עריכת דיווח קיים (המנהל, משורת השבוע בפרטי עובדת): עדכון
+  // במקום של אותה רשומה — בלי ליצור כפילות לאותו תאריך.
+  if (params.recordId) {
+    const record = db.attendance.find(
+      (item) => item.id === String(params.recordId) && item.employeeId === targetEmployeeId,
+    )
+    if (!record) throw new Error('HISTORY_RECORD_NOT_FOUND')
+    const oldStart = record.start
+    const oldEnd = record.end
+    record.start = params.start
+    record.end = params.end
+    record.total = formatTotal(end - start)
+    record.note = String(params.note || '')
+    // עריכת דיווח בחודש שאושר מבטלת את האישור — צריך לאשר מחדש.
+    clearConfirmation(db, targetEmployeeId, String(params.date).slice(0, 7))
+    logChange(db, {
+      employeeId: targetEmployeeId,
+      actorName: actorNameFor(db, session),
+      actorRole: session.role,
+      kind: 'manual-edit',
+      summary: `עריכת שעות ${formatDateShort(params.date)}: ${params.start}–${params.end} (היה: ${oldStart}–${oldEnd})`,
+      date: String(params.date),
+    })
+    saveDb(db)
+    return { saved: true }
+  }
+
   db.attendance.push({
     id: uid(),
     employeeId: targetEmployeeId,
@@ -2102,6 +2129,9 @@ function addClosedDay(db, params) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) {
     throw new Error('INVALID_CLOSED_DAY')
   }
+  // הסיבה חובה — אי אפשר לשמור טווח סגור בלי סיבה.
+  // (טווחים קיימים בלי סיבה נשארים כמות שהם.)
+  if (!reason) throw new Error('MISSING_CLOSED_DAY_REASON')
   const fromDate = new Date(`${from}T12:00:00`)
   const toDate = new Date(`${to}T12:00:00`)
   if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {

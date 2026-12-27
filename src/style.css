@@ -39,7 +39,6 @@ html[dir='ltr'] body {
 html[dir='ltr'] .history-date-cell,
 html[dir='ltr'] .profile-card span,
 html[dir='ltr'] .settings-list > button,
-html[dir='ltr'] .end-summary,
 html[dir='ltr'] .history-card-date {
   text-align: left;
 }
@@ -304,8 +303,7 @@ button:disabled {
 .home-content,
 .page-content,
 .state-content,
-.break-content,
-.thank-content {
+.break-content {
   padding: 14px 22px 110px;
 }
 
@@ -808,54 +806,6 @@ button:disabled {
   font-weight: 800;
 }
 
-/* Thank you */
-
-.thank-content {
-  padding-top: 55px;
-  text-align: center;
-}
-
-.thank-logo {
-  width: min(260px, 68vw);
-}
-
-.thank-content h1 {
-  margin: 12px 0 5px;
-  font-size: 28px;
-}
-
-.thank-content p {
-  margin: 0 0 25px;
-  font-size: 18px;
-}
-
-.end-summary {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px;
-  border: 1px solid #dcecf9;
-  border-radius: 18px;
-  background: #f0f8ff;
-  text-align: right;
-}
-
-.end-summary .feature-icon {
-  flex: 0 0 auto;
-}
-
-.end-summary div {
-  display: grid;
-  gap: 4px;
-}
-
-.end-summary strong {
-  font-size: 18px;
-}
-
-.end-summary small {
-  color: #55708a;
-}
 
 /* =========================================================
    Mobile
@@ -1048,28 +998,29 @@ button:disabled {
 /* שורת פעולות קומפקטית בבית העובדת: משמרות / הזנת שעות / היעדרות. */
 .home-quick-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 19px;
 }
 
 .home-quick-button {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 52px;
-  padding: 10px 6px;
+  padding: 8px 4px;
   border: 0;
   border-radius: 16px;
   background: #fff;
   color: #173456;
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 5px;
   box-shadow: 0 6px 18px rgba(61, 51, 42, .06);
-  white-space: nowrap;
 }
 
 .home-quick-button .home-action-icon svg,
@@ -1085,6 +1036,18 @@ button:disabled {
   display: inline-grid;
   place-items: center;
   line-height: 1;
+}
+
+.action-icon {
+  display: inline-grid;
+  place-items: center;
+  line-height: 1;
+}
+
+.action-icon svg {
+  width: 20px;
+  height: 20px;
+  display: block;
 }
 
 .home-action-icon svg {
@@ -1216,7 +1179,7 @@ button:disabled {
 }
 
 .calendar-day.attendance { background: #fcfffd; }
-/* יום חופשה — צהוב כמו הלוגו (השמש/הבית): רקע צהוב בהיר וסמל ☂ חום-ענבר כהה. */
+/* יום חופשה — צהוב כמו הלוגו (השמש/הבית): רקע צהוב בהיר וסמל 🏖️. */
 .calendar-day.vacation { background: #fde68a; }
 .calendar-day.sick { background: #eef7ff; }
 
@@ -1255,7 +1218,7 @@ button:disabled {
 }
 
 /* יום סגור — פסים ורודים כמו הלוגו: פסים ורודים על רקע ורוד בהיר,
-   שונה מהצהוב האחיד של חופשה (שם אין פסים ויש סמל ☂), מהכחול של מחלה,
+   שונה מהצהוב האחיד של חופשה (שם אין פסים ויש סמל 🏖️), מהכחול של מחלה,
    מהאפור של שבת, ומהטבעת הכתומה החלולה של "ללא דיווח" (כאן כל
    התא מלא בפסים, לא רק טבעת). */
 .calendar-day.closed {
@@ -1331,7 +1294,7 @@ button:disabled {
 .legend-dot.attendance { background: #43be83; }
 .legend-dot.none { background: transparent; border: 2px solid #d97706; }
 .legend-symbol { font-size: 17px; line-height: 1; }
-.legend-symbol.vacation { color: #92400e; }
+.legend-symbol.vacation { color: #92400e; background: #fde68a; border-radius: 5px; padding: 2px 4px; }
 .legend-symbol.sick { color: #4198ec; }
 .legend-symbol.marked { color: #43be83; }
 /* דוגמית מלבנית לשבת וליום סגור — תואמת את רקע התא בלוח. */
@@ -1441,6 +1404,8 @@ button:disabled {
 
 .attendance-detail { background: #eaf8ec; }
 .absence-detail { background: #fff1df; }
+.absence-detail.absence-vacation { background: #fde68a; }
+.absence-detail.absence-sick { background: #eef7ff; }
 
 .detail-title {
   display: flex;
@@ -1485,11 +1450,11 @@ button:disabled {
   font-weight: 800;
 }
 .calendar-add-button.hours { background: #eaf3ff; color: #1767c4; }
-.calendar-add-button.absence { background: #ffe9ed; color: #e83e5a; }
+.calendar-add-button.absence { background: #e8eef5; color: #173456; }
 .calendar-add-button.mark { background: #e2f6ea; color: #1e815c; }
 .calendar-detail-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
-.calendar-edit-button { width: 100%; margin-top: 0; background: #f5f7fa; color: #173456; }
-.calendar-delete-button { width: 100%; margin-top: 0; border: 0; border-radius: 16px; padding: 13px 14px; background: #fff0f2; color: #d93e57; font: inherit; font-weight: 800; }
+.calendar-edit-button { width: 100%; margin-top: 0; background: #f5f7fa; color: #173456; display: inline-grid; place-items: center; padding: 10px 14px; }
+.calendar-delete-button { width: 100%; margin-top: 0; border: 0; border-radius: 16px; padding: 10px 14px; background: #fee2e2; color: #b91c1c; font: inherit; font-weight: 800; display: inline-grid; place-items: center; }
 .calendar-editor { display: flex; flex-direction: column; gap: 12px; }
 .calendar-editor-header { display: flex; flex-direction: column; gap: 2px; }
 .calendar-editor-header h3 { margin: 0; color: #173456; font-size: 20px; font-weight: 900; }
@@ -1552,8 +1517,8 @@ input[type="month"] {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: #ffe9ed;
-  color: #e83e5a;
+  background: #fee2e2;
+  color: #dc2626;
   font-size: 30px;
   font-weight: 900;
 }
@@ -1620,7 +1585,7 @@ input[type="month"] {
 .calendar-delete-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
 .calendar-delete-actions button { border: 0; border-radius: 15px; padding: 13px; font: inherit; font-weight: 800; }
 .calendar-delete-actions button:first-child { background: #eef1f4; color: #425267; }
-.calendar-delete-actions .danger { background: #e94b62; color: #fff; }
+.calendar-delete-actions .danger { background: #dc2626; color: #fff; }
 .calendar-delete-actions button:disabled { opacity: .6; }
 
 /* =========================================================
@@ -2010,13 +1975,19 @@ input[type="month"] {
 
 .mini-cal-clear {
   flex: none;
+  width: 30px;
+  height: 30px;
   border: 0;
-  padding: 2px 4px;
-  background: none;
-  color: #e84393;
+  border-radius: 50%;
+  padding: 0;
+  background: #eef2f7;
+  color: #173456;
   font: inherit;
-  font-size: 13px;
+  font-size: 18px;
   font-weight: 800;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
 }
 
 .closed-days-form label {
@@ -2903,36 +2874,38 @@ input[type="month"] {
 .summary-day strong { color: #26344c; direction: ltr; white-space: nowrap; }
 
 .summary-day.absence { background: #fff0e4; color: #b25e09; }
+.summary-day.absence.vacation { background: #fde68a; color: #92400e; }
+.summary-day.absence.sick { background: #eef7ff; color: #1f6fd0; }
 
 .summary-day.missing { background: #fff7e8; }
 
-.summary-mark-button {
+/* כפתורי פעולה קטנים בשורות הסיכום — אייקון בלבד, בלי טקסט.
+   ירוק = סימון, נייבי = עריכה, אדום = מחיקה (אדום רק לסכנה). */
+.summary-day-actions {
+  display: inline-flex;
+  gap: 6px;
   flex: 0 0 auto;
-  border: 0;
-  border-radius: 10px;
-  padding: 7px 12px;
-  background: #e2f6ea;
-  color: #1e815c;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 800;
 }
 
-.summary-mark-button:disabled { opacity: .6; }
-
-.summary-delete-button {
+.summary-icon-button {
   flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
   border: 0;
-  border-radius: 10px;
-  padding: 7px 12px;
-  background: #fff0f2;
-  color: #d93e57;
+  border-radius: 12px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
   font: inherit;
-  font-size: 13px;
-  font-weight: 800;
+  font-size: 18px;
+  line-height: 1;
 }
 
-.summary-delete-button:disabled { opacity: .6; }
+.summary-icon-button:disabled { opacity: .6; }
+
+.summary-icon-button.mark { background: #e2f6ea; color: #1e815c; }
+.summary-icon-button.edit { background: #e8eef5; color: #173456; }
+.summary-icon-button.delete { background: #fee2e2; color: #b91c1c; }
 
 .summary-empty { margin: 4px 0 0; color: #77716b; text-align: center; font-size: 13px; }
 
@@ -3122,6 +3095,7 @@ input[type="month"] {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
   padding: 13px 16px 15px;
   border-bottom: 1px solid #f0ece8;
 }
@@ -3134,6 +3108,7 @@ input[type="month"] {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
   color: #4a5a6c;
   font-size: 14px;
   font-weight: 700;
@@ -3566,6 +3541,7 @@ input[type="month"] {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
   color: #4a5a6c;
   font-size: 14px;
   font-weight: 700;
@@ -3584,10 +3560,13 @@ input[type="month"] {
   color: #173456;
 }
 
-/* תא תאריך אמיתי (date input) — כיוון משמאל לימין. */
+/* תא תאריך אמיתי (date input) — כיוון משמאל לימין, ולא גולש מהטופס. */
 .employee-form input.date-input {
   direction: ltr;
   text-align: left;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 /* תיבת יתרות מחושבות בטופס העובדת — תצוגה בלבד. */
@@ -3975,7 +3954,7 @@ input[type="month"] {
 .confirm-stat-hours .confirm-stat-icon,
 .confirm-stat-hours strong { color: #1e815c; }
 
-.confirm-stat-vacation { background: #fef9c3; }
+.confirm-stat-vacation { background: #fde68a; }
 .confirm-stat-vacation .confirm-stat-icon,
 .confirm-stat-vacation strong { color: #92400e; }
 
@@ -4161,7 +4140,7 @@ input[type="month"] {
    ובמקרא — הגוונים כהים מעט מהסמלים בלוח, כדי שהטקסט יישאר קריא. */
 .confirm-day-total-row strong span.confirm-total-work,
 .confirm-day-total-row strong span.confirm-total-hours { color: #1e815c; background: #e8f8ef; }
-.confirm-day-total-row strong span.confirm-total-vacation { color: #92400e; background: #fef9c3; }
+.confirm-day-total-row strong span.confirm-total-vacation { color: #92400e; background: #fde68a; }
 .confirm-day-total-row strong span.confirm-total-sick { color: #1f6fd0; background: #eef7ff; }
 /* ליום סגור, אם יופיע בסה״כ בעתיד — ורוד כמו הלוגו. */
 .confirm-day-total-row strong span.confirm-total-closed { color: #9d174d; background: #fce7f3; }
