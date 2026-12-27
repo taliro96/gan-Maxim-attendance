@@ -173,6 +173,8 @@ export default function Home({
   const [confirmations, setConfirmations] = useState([])
   const [confirmSaving, setConfirmSaving] = useState(false)
   const [confirmError, setConfirmError] = useState('')
+  // פופאפ אישור חודשי: החודש שמוצג בפופאפ, או null כשהוא סגור.
+  const [confirmModalMonth, setConfirmModalMonth] = useState(null)
   // סימון נוכחות של עובדת גלובלית (בלי שעות).
   const [markSaving, setMarkSaving] = useState(false)
 
@@ -289,6 +291,29 @@ export default function Home({
   }, [history, year, monthIndex])
   const vacationDays = useMemo(() => countAbsenceDays(history, 'חופשה', year, monthIndex), [history, year, monthIndex])
   const sickDays = useMemo(() => countAbsenceDays(history, 'מחלה', year, monthIndex), [history, year, monthIndex])
+  // ימים יום־אחר־יום לפופאפ האישור: תאריך, כניסה, יציאה וסך שעות.
+  // אותה נוסחה כמו סיכום החודש והתלוש (יציאה פחות כניסה, או
+  // הסך השמור) — כדי שהסכומים יתאימו.
+  const modalDays = useMemo(() => {
+    if (!confirmModalMonth) return []
+    const days = []
+    for (const item of history) {
+      if (item.source !== 'attendance' || !item.date) continue
+      if (String(item.date).slice(0, 7) !== confirmModalMonth) continue
+      const direct = minutesFromTime(item.start) != null && minutesFromTime(item.end) != null
+        ? minutesFromTime(item.end) - minutesFromTime(item.start)
+        : minutesFromTotal(item.total)
+      days.push({
+        date: item.date,
+        start: item.start || '',
+        end: item.end || '',
+        minutes: Number.isFinite(direct) && direct >= 0 ? direct : null,
+        marked: !item.start && !item.end,
+      })
+    }
+    days.sort((a, b) => String(a.date).localeCompare(String(b.date)))
+    return days
+  }, [history, confirmModalMonth])
   const selectedRecords = selectedDay ? recordsByDay.get(selectedDay) || [] : []
   const working = Boolean(status?.start && !status?.end)
   // עובדת גלובלית (שכר חודשי קבוע) לא מזינה שעות — רק מסמנת נוכחות.
@@ -586,7 +611,19 @@ export default function Home({
         </section>
 
         {displayedMonthKey < currentMonthKey && displayedConfirmation && (
-          <section className="confirm-card" aria-label={isGlobal ? t('confirmDaysTitle') : t('confirmMonthTitle')}>
+          <section
+            className="confirm-card confirm-card-clickable"
+            aria-label={isGlobal ? t('confirmDaysTitle') : t('confirmMonthTitle')}
+            onClick={() => setConfirmModalMonth(displayedMonthKey)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                setConfirmModalMonth(displayedMonthKey)
+              }
+            }}
+          >
             <h2>{isGlobal ? t('confirmDaysTitle') : t('confirmMonthTitle')} · {fmtMonthYear(monthDate, lang)}</h2>
             <div className="confirm-stats">
               <div><strong>{monthAttendance.days}</strong><small>{t('workDays')}</small></div>
@@ -602,18 +639,7 @@ export default function Home({
                 <span>{t('confirmedOn', { date: fmtShortDate(String(displayedConfirmation.confirmedAt || '').slice(0, 10), lang) })}</span>
               </div>
             ) : (
-              <>
-                <p>{isGlobal ? t('confirmDaysReview') : t('confirmMonthReview')}</p>
-                {confirmError && <div className="calendar-editor-error">{confirmError}</div>}
-                <button
-                  type="button"
-                  className="confirm-button"
-                  onClick={() => confirmDisplayedMonth(displayedMonthKey)}
-                  disabled={confirmSaving}
-                >
-                  {confirmSaving ? t('confirmingHours') : (isGlobal ? t('confirmDaysButton') : t('confirmHoursButton'))}
-                </button>
-              </>
+              <span className="confirm-open-hint">{t('viewAndConfirm')} ›</span>
             )}
           </section>
         )}
@@ -815,6 +841,103 @@ export default function Home({
           </section>
         </div>
       )}
+
+      {confirmModalMonth && (() => {
+        const modalConfirmation = confirmations.find((item) => item.month === confirmModalMonth)
+        if (!modalConfirmation) return null
+        const modalConfirmed = modalConfirmation.status === 'confirmed'
+        const modalDate = new Date(
+          Number(confirmModalMonth.slice(0, 4)),
+          Number(confirmModalMonth.slice(5, 7)) - 1,
+          1,
+        )
+        return (
+          <div
+            className="confirm-modal-backdrop"
+            role="presentation"
+            onClick={() => !confirmSaving && setConfirmModalMonth(null)}
+          >
+            <div
+              className="confirm-modal"
+              role="dialog"
+              aria-modal="true"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="confirm-modal-close"
+                onClick={() => setConfirmModalMonth(null)}
+                aria-label={t('close')}
+              >
+                ×
+              </button>
+              <h2>{isGlobal ? t('confirmDaysTitle') : t('confirmMonthTitle')} · {fmtMonthYear(modalDate, lang)}</h2>
+              <div className="confirm-stats">
+                <div><strong>{monthAttendance.days}</strong><small>{t('workDays')}</small></div>
+                {!isGlobal && (
+                  <div><strong>{formatMinutes(monthAttendance.totalMinutes)}</strong><small>{t('workHours')}</small></div>
+                )}
+                <div><strong>{vacationDays}</strong><small>{t('vacationDays')}</small></div>
+                <div><strong>{sickDays}</strong><small>{t('sickDays')}</small></div>
+              </div>
+              {modalDays.length > 0 && (
+                <div className="confirm-day-list">
+                  {modalDays.map((day) => (
+                    <div className="confirm-day-row" key={day.date}>
+                      <span className="confirm-day-date">{fmtShortDate(day.date, lang)}</span>
+                      {isGlobal || day.marked ? (
+                        <span className="confirm-day-marked">{t('markedWorkLabel')}</span>
+                      ) : (
+                        <span className="confirm-day-times" dir="ltr">{day.start || '—'}–{day.end || '…'}</span>
+                      )}
+                      {!isGlobal && (
+                        <strong className="confirm-day-total">
+                          {day.minutes != null ? `${formatMinutes(day.minutes)} ${t('hours')}` : '—'}
+                        </strong>
+                      )}
+                    </div>
+                  ))}
+                  <div className="confirm-day-total-row">
+                    <span>{t('total')}</span>
+                    <strong>
+                      {monthAttendance.days} {t('workDays')}
+                      {!isGlobal && ` · ${formatMinutes(monthAttendance.totalMinutes)} ${t('hours')}`}
+                    </strong>
+                  </div>
+                </div>
+              )}
+              {modalConfirmed ? (
+                <>
+                  <div className="confirm-done">
+                    <strong>{isGlobal ? t('daysConfirmedTitle') : t('hoursConfirmedTitle')}</strong>
+                    <span>{t('confirmedOn', { date: fmtShortDate(String(modalConfirmation.confirmedAt || '').slice(0, 10), lang) })}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="confirm-modal-close-button"
+                    onClick={() => setConfirmModalMonth(null)}
+                  >
+                    {t('close')}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>{isGlobal ? t('confirmDaysReview') : t('confirmMonthReview')}</p>
+                  {confirmError && <div className="calendar-editor-error">{confirmError}</div>}
+                  <button
+                    type="button"
+                    className="confirm-button"
+                    onClick={() => confirmDisplayedMonth(confirmModalMonth)}
+                    disabled={confirmSaving}
+                  >
+                    {confirmSaving ? t('confirmingHours') : (isGlobal ? t('confirmDaysButton') : t('confirmHoursButton'))}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )
+      })()}
     </main>
   )
 }
