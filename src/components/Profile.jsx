@@ -1,5 +1,5 @@
 import BrandHeader from './BrandHeader'
-import { PersonIcon, ShiftsIcon, BellIcon, KeyIcon, InfoIcon } from './Icons'
+import { PersonIcon, ShiftsIcon, KeyIcon, InfoIcon } from './Icons'
 import { useLang } from '../i18n'
 
 export default function Profile({
@@ -8,7 +8,6 @@ export default function Profile({
   onMenu,
   onLogout,
   onShifts,
-  onNotifications,
   onAbout,
   onChangePin,
 }) {
@@ -35,9 +34,6 @@ export default function Profile({
               <ShiftsIcon /> {t('myShifts')} <b>›</b>
             </button>
           )}
-          <button type="button" onClick={onNotifications}>
-            <BellIcon /> {t('notifications')} <b>›</b>
-          </button>
           <button type="button" onClick={onChangePin}>
             <KeyIcon /> {t('changePin')} <b>›</b>
           </button>

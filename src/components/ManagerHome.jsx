@@ -206,40 +206,27 @@ function formatConfirmedDate(iso) {
   return new Intl.DateTimeFormat('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)
 }
 
-// תאריך ISO לתצוגה DD/MM/YYYY (שדה טקסט — כדי שהתאריך ייראה
-// תמיד כך, ולא בפורמט המקומי של הדפדפן/הטלפון).
-function formatDateDMY(iso) {
-  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return ''
-  const [year, month, day] = iso.split('-')
-  return `${day}/${month}/${year}`
-}
-
-// פענוח DD/MM/YYYY (מקבל גם נקודות ומקפים) ל-ISO, או null.
-function parseDMY(value) {
-  const match = String(value || '').trim().match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/)
-  if (!match) return null
-  const day = Number(match[1])
-  const month = Number(match[2])
-  const year = Number(match[3])
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null
-  const date = new Date(year, month - 1, day)
-  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null
-  return `${year}-${pad(month)}-${pad(day)}`
-}
-
-// הוספת לוכסנים אוטומטית בזמן הקלדת תאריך (DD/MM/YYYY).
-function autoSlashDate(value) {
-  const digits = String(value || '').replace(/\D/g, '').slice(0, 8)
-  if (digits.length <= 2) return digits
-  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`
-  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
-}
-
 // יתרה בימים לתצוגה: בלי אפסים מיותרים (27 ולא 27.00; 40.5).
 function formatBalanceDays(value) {
   if (value == null || !Number.isFinite(Number(value))) return '—'
   const rounded = Math.round(Number(value) * 100) / 100
   return String(rounded)
+}
+
+// מקור ימי העבודה השבועיים שמהם נגזרה הצבירה היחסית של עובדת
+// שעתית — לתצוגה בטופס העובדת (המנהל רואה לפי מה חושב).
+function weeklyWorkdaysSourceText(source, days) {
+  if (source === 'shifts') return `לפי משמרות מתוכננות (${days} ימי עבודה בשבוע)`
+  if (source === 'actual') return `לפי ימי עבודה בפועל החודש (${days} ימי עבודה בשבוע)`
+  return 'אין משמרות מתוכננות — מחושב לפי שבוע מלא (5 ימים)'
+}
+
+// תאריך ושעה של רשומת יומן (ISO) לתצוגה: DD/MM/YYYY, HH:MM.
+function formatAuditTime(iso) {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(date)
 }
 
 function emptyEmployeeForm() {
@@ -260,7 +247,11 @@ function emptyEmployeeForm() {
     hishtalmutEmployeePct: '2.5',
     hishtalmutEmployerPct: '7.5',
     severancePct: '6',
-    vacationAccrualPerMonth: '1',
+    // ימי עבודה שבועיים רגילים (מהמשמרות / מימי עבודה בפועל) —
+    // לצבירת חופשה/מחלה יחסית של עובדת שעתית. לעובדת חדשה
+    // בלי משמרות — שבוע מלא כברירת מחדל, עד שמתכננים משמרות.
+    weeklyWorkdays: 5,
+    weeklyWorkdaysSource: 'default',
     vacationOpeningBalance: '',
     sickOpeningBalance: '',
     vacationUsed: 0,
@@ -306,6 +297,13 @@ export default function ManagerHome({ session, onLogout }) {
   const [summaryMonth, setSummaryMonth] = useState(currentMonthKey)
   // מצב אישור שעות חודשי לכל עובדת בחודש המוצג (מזהה עובדת -> סטטוס).
   const [confirmations, setConfirmations] = useState({})
+  // יומן שינויים (מנהל בלבד) — נפתח מטאב סיכום העובדות, לא לשונית שישית.
+  const [auditOpen, setAuditOpen] = useState(false)
+  const [auditLog, setAuditLog] = useState([])
+  const [auditEmployee, setAuditEmployee] = useState('')
+  const [auditMonth, setAuditMonth] = useState('')
+  const [auditLoading, setAuditLoading] = useState(false)
+  const [unlockSaving, setUnlockSaving] = useState(false)
   // העובדת שנפתחה לפרטים בסיכום (מזהה או null — null = רשימת תמצית).
   const [selectedSummaryEmployee, setSelectedSummaryEmployee] = useState(null)
   // העובדת שנפתחה לפרטים במשכורות (מזהה או null — null = רשימת תמצית).
@@ -449,6 +447,43 @@ export default function ManagerHome({ session, onLogout }) {
     }
   }
 
+  // יומן שינויים — מנהל בלבד. סינון לפי עובדת ו/או חודש.
+  async function loadAudit() {
+    setAuditLoading(true)
+    try {
+      const result = await api('getAuditLog', {
+        session: session.session,
+        employeeId: auditEmployee || undefined,
+        month: auditMonth || undefined,
+      })
+      setAuditLog(result.entries || [])
+    } catch {
+      showToast('לא ניתן לטעון את היסטוריית השינויים', 'error')
+    } finally {
+      setAuditLoading(false)
+    }
+  }
+
+  // פתיחת נעילה של חודש שאושר — מנהל בלבד. האישור חוזר ל"ממתין",
+  // והעובדת צריכה לאשר מחדש אחרי כל שינוי.
+  async function unlockSummaryMonth(employeeId) {
+    if (unlockSaving) return
+    setUnlockSaving(true)
+    try {
+      await api('unlockMonth', {
+        session: session.session,
+        employeeId,
+        month: summaryMonth,
+      })
+      showToast('הנעילה נפתחה — יש לאשר את החודש מחדש')
+      await loadSummary(summaryMonth)
+    } catch {
+      showToast('לא ניתן לפתוח את הנעילה', 'error')
+    } finally {
+      setUnlockSaving(false)
+    }
+  }
+
   async function loadEmployees() {
     setLoading(true)
     try {
@@ -486,6 +521,23 @@ export default function ManagerHome({ session, onLogout }) {
     }
   }
 
+  // מעבר טאב מחזיר תמיד לתצוגה הראשית של הטאב, גלול למעלה:
+  // סוגר טופס עריכה / פרטי עובדת / תלוש / יומן שינויים פתוחים,
+  // ומאפס בחירות זמניות (טווח ימים סגורים, פתיחת "לשבוע אחר").
+  useEffect(() => {
+    setEmployeeForm(null)
+    setSelectedSummaryEmployee(null)
+    setSelectedPayrollEmployee(null)
+    setPayslip(null)
+    setAuditOpen(false)
+    setCopyOtherOpen(false)
+    setEmployerOpen(false)
+    setClosedPickStart('')
+    setClosedPickEnd('')
+    setClosedDayReason('')
+    window.scrollTo(0, 0)
+  }, [tab])
+
   useEffect(() => {
     if (tab === 'shifts') loadBoard()
     if (tab === 'today') loadToday()
@@ -499,7 +551,14 @@ export default function ManagerHome({ session, onLogout }) {
   useEffect(() => {
     setSummaryWeekIndex({})
     setSelectedSummaryEmployee(null)
+    setAuditOpen(false)
   }, [summaryMonth])
+
+  // טעינת יומן השינויים כשהמסך נפתח או כשמשנים סינון.
+  useEffect(() => {
+    if (tab === 'summary' && auditOpen) loadAudit()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, auditOpen, auditEmployee, auditMonth])
 
   // מעבר חודש במשכורות סוגר פרטי עובדת פתוחים.
   useEffect(() => {
@@ -709,7 +768,8 @@ export default function ManagerHome({ session, onLogout }) {
       hishtalmutEmployeePct: employee.hishtalmutEmployeePct != null ? String(employee.hishtalmutEmployeePct) : '2.5',
       hishtalmutEmployerPct: employee.hishtalmutEmployerPct != null ? String(employee.hishtalmutEmployerPct) : '7.5',
       severancePct: employee.severancePct != null ? String(employee.severancePct) : '6',
-      vacationAccrualPerMonth: employee.vacationAccrualPerMonth != null ? String(employee.vacationAccrualPerMonth) : '1',
+      weeklyWorkdays: employee.weeklyWorkdays != null ? employee.weeklyWorkdays : 5,
+      weeklyWorkdaysSource: employee.weeklyWorkdaysSource || 'default',
       vacationOpeningBalance: employee.vacationOpeningBalance != null ? String(employee.vacationOpeningBalance) : '',
       sickOpeningBalance: employee.sickOpeningBalance != null ? String(employee.sickOpeningBalance) : '',
       vacationUsed: employee.vacationUsed || 0,
@@ -769,7 +829,6 @@ export default function ManagerHome({ session, onLogout }) {
         hishtalmutEmployeePct: Number(employeeForm.hishtalmutEmployeePct) || 2.5,
         hishtalmutEmployerPct: Number(employeeForm.hishtalmutEmployerPct) || 7.5,
         severancePct: Number(employeeForm.severancePct) || 0,
-        vacationAccrualPerMonth: Number(employeeForm.vacationAccrualPerMonth) || 0,
         vacationOpeningBalance: employeeForm.vacationOpeningBalance === '' ? 0 : Number(employeeForm.vacationOpeningBalance),
         sickOpeningBalance: employeeForm.sickOpeningBalance === '' ? 0 : Number(employeeForm.sickOpeningBalance),
       }
@@ -1457,9 +1516,19 @@ ${clone.outerHTML}
                     </div>
                     <div className={`summary-confirmation ${confirmed ? 'confirmed' : 'pending'}`}>
                       {confirmed
-                        ? `אישור שעות: אושר ✓ · ${formatConfirmedDate(confirmation.confirmedAt)}`
+                        ? `אישור שעות: אושר וננעל ✓ · ${formatConfirmedDate(confirmation.confirmedAt)}`
                         : 'אישור שעות: ממתין לאישור'}
                     </div>
+                    {confirmed && (
+                      <button
+                        type="button"
+                        className="unlock-button"
+                        onClick={() => unlockSummaryMonth(employee.employeeId)}
+                        disabled={unlockSaving}
+                      >
+                        {unlockSaving ? 'פותחת נעילה…' : '🔓 פתיחת נעילה'}
+                      </button>
+                    )}
                     <div className="summary-days">
                       <nav className="shifts-week-nav" aria-label="ימי נוכחות לפי שבוע">
                         <button
@@ -1534,6 +1603,53 @@ ${clone.outerHTML}
                 )
               })()}
             </div>
+          ) : auditOpen ? (
+            <div className="audit-view">
+              <button
+                type="button"
+                className="summary-back"
+                onClick={() => setAuditOpen(false)}
+              >
+                ‹ חזרה לסיכום
+              </button>
+              <h2 className="manager-section-title">היסטוריית שינויים</h2>
+              <div className="audit-filters">
+                <select
+                  value={auditEmployee}
+                  onChange={(event) => setAuditEmployee(event.target.value)}
+                  aria-label="עובדת"
+                >
+                  <option value="">כל העובדות</option>
+                  {summary.employees.map((item) => (
+                    <option key={item.employeeId} value={item.employeeId}>{item.name}</option>
+                  ))}
+                </select>
+                <input
+                  type="month"
+                  value={auditMonth}
+                  onChange={(event) => setAuditMonth(event.target.value)}
+                  aria-label="חודש"
+                />
+                {auditMonth && (
+                  <button type="button" className="audit-clear" onClick={() => setAuditMonth('')} aria-label="ניקוי חודש">×</button>
+                )}
+              </div>
+              {auditLoading ? (
+                <p className="summary-empty">טוענת…</p>
+              ) : auditLog.length === 0 ? (
+                <p className="summary-empty">אין שינויים מתועדים</p>
+              ) : (
+                <div className="audit-list">
+                  {auditLog.map((entry) => (
+                    <div className="audit-row" key={entry.id}>
+                      <span className="audit-time">{formatAuditTime(entry.at)}</span>
+                      <span className="audit-main"><strong>{entry.employeeName}</strong> · {entry.summary}</span>
+                      <span className="audit-actor">{entry.actorRole === 'manager' ? `מנהל (${entry.actorName})` : entry.actorName}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           ) : (
             <>
               <div className="manager-week-nav">
@@ -1545,6 +1661,9 @@ ${clone.outerHTML}
               <div className="export-row">
                 <button type="button" className="payroll-share-button" onClick={() => downloadAllHoursExcel(true)}>
                   שיתוף (Excel)
+                </button>
+                <button type="button" className="audit-history-button" onClick={() => setAuditOpen(true)}>
+                  היסטוריית שינויים
                 </button>
               </div>
 
@@ -1774,17 +1893,6 @@ ${clone.outerHTML}
                 </>
               )}
 
-              <label>
-                ימי חופשה בחודש (צבירה אוטומטית)
-                <input
-                  type="number"
-                  min="0"
-                  max="5"
-                  step="0.5"
-                  value={employeeForm.vacationAccrualPerMonth}
-                  onChange={(event) => setEmployeeForm({ ...employeeForm, vacationAccrualPerMonth: event.target.value })}
-                />
-              </label>
               <div className="employee-form-row">
                 <label>
                   יתרת פתיחה — חופשה (ימים)
@@ -1811,32 +1919,54 @@ ${clone.outerHTML}
               </div>
               {(() => {
                 // יתרות מחושבות — תצוגה בלבד, לפי הנתונים שבטופס.
-                // נצבר לפי חודשי עבודה מלאים מאז תאריך התחלה;
-                // מחלה 1.5 ימים לחודש עד 90 ימים. מתעדכן לאחר השמירה
-                // אם משנים את תאריך ההתחלה או את הצבירה החודשית.
+                // חופשה: זכאות שנתית לפי ותק חלקי 12 לחודש, יחסי
+                // לימי העבודה השבועיים של עובדת שעתית; מחלה 1.5
+                // ימים לחודש (יחסי) עד 90 ימים. מתעדכן לאחר
+                // השמירה אם משנים את תאריך ההתחלה או את סוג השכר.
                 const preview = computeBalances({
                   startDate: parseDMY(employeeForm.startDateText) || '',
-                  vacationAccrualPerMonth: Number(employeeForm.vacationAccrualPerMonth) || 0,
                   vacationOpeningBalance: Number(employeeForm.vacationOpeningBalance) || 0,
                   sickOpeningBalance: Number(employeeForm.sickOpeningBalance) || 0,
                   vacationUsed: employeeForm.vacationUsed || 0,
                   sickUsed: employeeForm.sickUsed || 0,
+                  weeklyWorkdays: Number(employeeForm.weeklyWorkdays) || 5,
+                  weeklyWorkdaysSource: employeeForm.weeklyWorkdaysSource || 'default',
+                  isPartTime: employeeForm.payType !== 'monthly',
                   asOf: new Date(),
                 })
                 return (
-                  <div className="employee-balance-box">
-                    <span>יתרה מחושבת (צבירה אוטומטית):</span>
-                    <strong>
-                      חופשה {formatBalanceDays(preview.vacationBalance)} ימים
-                      {' · '}
-                      מחלה {formatBalanceDays(preview.sickBalance)} ימים
-                    </strong>
-                    <small>
-                      חופשה: נצברו {formatBalanceDays(preview.vacationAccrued)} · נוצלו {formatBalanceDays(preview.vacationUsed)}
-                      {' · '}
-                      מחלה: נצברו {formatBalanceDays(preview.sickAccrued)} · נוצלו {formatBalanceDays(preview.sickUsed)}
-                    </small>
-                  </div>
+                  <>
+                    <div className="employee-balance-box">
+                      <span>זכאות חופשה שנתית (לפי חוק, לפי ותק) — לקריאה בלבד:</span>
+                      <strong>
+                        זכאות שנתית: {preview.annualVacationEntitlement} ימים
+                        {' · '}
+                        צבירה: {formatBalanceDays(preview.vacationMonthlyRate)} לחודש
+                      </strong>
+                      <small>
+                        מחלה: צבירה {formatBalanceDays(preview.sickMonthlyRate)} לחודש (עד 90 ימים)
+                        {employeeForm.payType !== 'monthly' && (
+                          <>
+                            {' · '}
+                            {weeklyWorkdaysSourceText(employeeForm.weeklyWorkdaysSource, employeeForm.weeklyWorkdays)}
+                          </>
+                        )}
+                      </small>
+                    </div>
+                    <div className="employee-balance-box">
+                      <span>יתרה מחושבת (צבירה אוטומטית):</span>
+                      <strong>
+                        חופשה {formatBalanceDays(preview.vacationBalance)} ימים
+                        {' · '}
+                        מחלה {formatBalanceDays(preview.sickBalance)} ימים
+                      </strong>
+                      <small>
+                        חופשה: נצברו {formatBalanceDays(preview.vacationAccrued)} · נוצלו {formatBalanceDays(preview.vacationUsed)}
+                        {' · '}
+                        מחלה: נצברו {formatBalanceDays(preview.sickAccrued)} · נוצלו {formatBalanceDays(preview.sickUsed)}
+                      </small>
+                    </div>
+                  </>
                 )
               })()}
               </section>

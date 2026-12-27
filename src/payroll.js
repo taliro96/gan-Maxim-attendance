@@ -25,6 +25,12 @@ export function round2(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100
 }
 
+// עיגול ל-4 ספרות — לשיעורי צבירה (למשל 1.5 × 0.6 = 0.9 בדיוק,
+// לא 0.8999999999999999).
+function round4(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 10000) / 10000
+}
+
 // מס הכנסה ברוטו (לפני נקודות זיכוי וזיכוי פנסיה) לפי המדרגות.
 export function bracketTax(gross) {
   let tax = 0
@@ -127,16 +133,55 @@ export function computeEmployer({
 
 // =========================================================
 // צבירת ימי חופשה ומחלה — לפי חוק חופשה שנתית וחוק דמי מחלה.
-// חופשה: נצברת לפי ימי החופשה החודשיים שהוגדרו לעובדת
-// (ברירת מחדל 1 יום בחודש = 12 ימים בשנה, המינימום לשבוע
-// עבודה של 5 ימים). מחלה: 1.5 ימים לחודש, עד צבירה כוללת
-// של 90 ימים לכל היותר.
+// חופשה (שבוע עבודה של 5 ימים, א׳–ה׳): הזכאות השנתית לפי
+// ותק אצל המעסיק (ימי עבודה): שנים 1–5: 12 ימים בשנה;
+// שנה 6: 13; שנה 7: 15; שנה 8: 16; שנה 9: 17; שנה 10: 18;
+// שנה 11: 19; שנה 12 ואילך: 20 (מקסימום). הצבירה החודשית
+// = הזכאות השנתית / 12, לפי חודשי עבודה מלאים. עובדת חלקית
+// (שעתית): באופן יחסי לימי העבודה השבועיים הרגילים שלה
+// (ימי עבודה בשבוע / 5). אין תקרה לצבירת חופשה.
+// מחלה: 1.5 ימים לחודש עבודה מלא, עד צבירה כוללת של 90
+// ימים. חודש חלקי או משרה חלקית — באופן יחסי: ימי העבודה
+// בפועל בחודש / 21⅔ × 1.5.
 // הצבירה היא לפי חודשי עבודה מלאים בלבד: חודש נספר רק אם
 // תאריך היעד חל ביום החודש של תאריך התחלה או אחריו
 // (למשל התחלה ב-15.9 — ב-10.10 עדיין 0 חודשים מלאים,
 // ב-15.10 כבר חודש מלא אחד). ימי חופשה/מחלה שנוצלו מקוזזים
 // מהצבירה; היתרה לעולם לא שלילית.
 // =========================================================
+
+export const SICK_DAYS_PER_MONTH = 1.5
+export const SICK_ACCRUAL_CAP = 90
+// ימי עבודה בחודש מלא, בשבוע עבודה של 5 ימים (21 ושני שליש).
+export const FULL_MONTH_WORKDAYS = 65 / 3
+
+// שנות ותק מלאות מתאריך התחלה (ISO) עד תאריך יעד.
+export function fullYearsBetween(startDate, asOf = new Date()) {
+  if (!startDate) return 0
+  const start = new Date(`${startDate}T12:00:00`)
+  const target = asOf instanceof Date ? asOf : new Date(`${asOf}T12:00:00`)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(target.getTime())) return 0
+  let years = target.getFullYear() - start.getFullYear()
+  if (
+    target.getMonth() < start.getMonth() ||
+    (target.getMonth() === start.getMonth() && target.getDate() < start.getDate())
+  ) years -= 1
+  return Math.max(0, years)
+}
+
+// זכאות חופשה שנתית (ימי עבודה) לפי ותק — חוק חופשה שנתית,
+// שבוע עבודה של 5 ימים. בלי תאריך התחלה — המינימום, 12 ימים.
+export function annualVacationEntitlement(startDate, asOf = new Date()) {
+  const years = fullYearsBetween(startDate, asOf)
+  if (years <= 4) return 12
+  if (years === 5) return 13
+  if (years === 6) return 15
+  if (years === 7) return 16
+  if (years === 8) return 17
+  if (years === 9) return 18
+  if (years === 10) return 19
+  return 20
+}
 
 // מספר חודשי עבודה מלאים מתאריך התחלה (ISO) עד תאריך יעד.
 export function fullMonthsBetween(startDate, asOf = new Date()) {
@@ -151,33 +196,60 @@ export function fullMonthsBetween(startDate, asOf = new Date()) {
   return Math.max(0, months)
 }
 
-// יתרת חופשה ומחלה מחושבת לעובדת, נכון לתאריך יעד.
+// יתרת חופשה ומחלה מחושבת לעובדת, נכון לתאריך יעד — לפי החוק.
 // vacationUsed / sickUsed — סך ימי החופשה/מחלה שנוצלו עד כה
 // (מכל ההיעדרויות שנרשמו, לא רק מהחודש הנוכחי).
+// weeklyWorkdays — ימי העבודה השבועיים הרגילים (מהמשמרות
+// המתוכננות, או מימי עבודה בפועל); isPartTime — עובדת שעתית,
+// שהצבירה שלה יחסית לימי השבוע (מתוך 5). partialMonthWorkdays —
+// ימי עבודה בפועל בחודש היעד, כשהוא עוד לא חודש מלא (לצבירת
+// מחלה יחסית); 0 כשהחודש כבר נספר כמלא.
 export function computeBalances({
   startDate = '',
-  vacationAccrualPerMonth = 1,
   vacationOpeningBalance = 0,
   sickOpeningBalance = 0,
   vacationUsed = 0,
   sickUsed = 0,
+  weeklyWorkdays = 5,
+  weeklyWorkdaysSource = 'default',
+  isPartTime = false,
+  partialMonthWorkdays = 0,
   asOf = new Date(),
 } = {}) {
-  const rate = Number(vacationAccrualPerMonth)
-  const accrualRate = Number.isFinite(rate) && rate >= 0 ? rate : 1
   const openingVacation = Math.max(0, Number(vacationOpeningBalance) || 0)
   const openingSick = Math.max(0, Number(sickOpeningBalance) || 0)
   const fullMonths = fullMonthsBetween(startDate, asOf)
-  const vacationAccrued = round2(fullMonths * accrualRate)
+  const annualEntitlement = annualVacationEntitlement(startDate, asOf)
+  // עובדת חלקית: הצבירה יחסית לימי העבודה השבועיים הרגילים (מתוך 5).
+  const weekDays = Math.min(5, Math.max(0, Number(weeklyWorkdays) || 0))
+  const partTimeFactor = isPartTime ? weekDays / 5 : 1
+  const vacationMonthlyRate = (annualEntitlement / 12) * partTimeFactor
+  const vacationAccrued = round2(fullMonths * vacationMonthlyRate)
   const vacationBalance = Math.max(0, round2(openingVacation + vacationAccrued - (Number(vacationUsed) || 0)))
-  // מחלה: צבירה 1.5 ימים לחודש, עד סך צבירה של 90 ימים
+  // מחלה: 1.5 ימים לחודש מלא (יחסי למשרה חלקית), ועוד החודש
+  // החלקי הנוכחי — ימי עבודה בפועל בו / 21⅔ × 1.5, לכל היותר
+  // כמו חודש מלא. סך הצבירה (כולל יתרת פתיחה) עד 90 ימים
   // (יתרת פתיחה קיימת שמעל 90 לא מופחתת).
-  const sickCap = Math.max(90, openingSick)
-  const sickAccrued = round2(Math.min(openingSick + fullMonths * 1.5, sickCap) - openingSick)
+  const sickMonthlyRate = SICK_DAYS_PER_MONTH * partTimeFactor
+  const partialSickAccrual = round2(
+    Math.min(
+      (Math.max(0, Number(partialMonthWorkdays) || 0) / FULL_MONTH_WORKDAYS) * SICK_DAYS_PER_MONTH,
+      SICK_DAYS_PER_MONTH,
+    ),
+  )
+  const sickCap = Math.max(SICK_ACCRUAL_CAP, openingSick)
+  const sickAccrued = round2(
+    Math.min(openingSick + fullMonths * sickMonthlyRate + partialSickAccrual, sickCap) - openingSick,
+  )
   const sickBalance = Math.max(0, round2(openingSick + sickAccrued - (Number(sickUsed) || 0)))
   return {
     fullMonths,
-    vacationAccrualPerMonth: accrualRate,
+    annualVacationEntitlement: annualEntitlement,
+    vacationMonthlyRate: round4(vacationMonthlyRate),
+    sickMonthlyRate: round4(sickMonthlyRate),
+    partTimeFactor: round4(partTimeFactor),
+    weeklyWorkdays: weekDays,
+    weeklyWorkdaysSource,
     vacationOpeningBalance: openingVacation,
     sickOpeningBalance: openingSick,
     vacationAccrued,

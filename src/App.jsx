@@ -21,7 +21,6 @@ import Profile from './components/Profile'
 import ThankYou from './components/ThankYou'
 import MyShifts from './components/MyShifts'
 import ManagerHome from './components/ManagerHome'
-import NotificationsSettings from './components/NotificationsSettings'
 import About from './components/About'
 import ChangePin from './components/ChangePin'
 
@@ -107,6 +106,77 @@ export default function App() {
     }
   }, [])
 
+  // iOS Safari — זום תקוע אחרי הקלדה, בלי לשנות את גודל הפונט
+  // (המשתמשת ביקשה במפורש לא להגדיל פונט): WebKit מגדיל אוטומטית
+  // שדה בפוקוס לפי 16 / גודל־הפונט, מוגבל ל-maximum-scale של ה-viewport,
+  // ולא חוזר תמיד בסגירת המקלדת — הדף נשאר מוגדל וחתוך בצדדים.
+  // לכן בזמן ששדה בפוקוס ה-meta מוגבל זמנית ל-maximum-scale=1
+  // (מונע את הזום מלכתחילה), ומוחזר לרגיל ב-blur. באייפון pinch-zoom
+  // מתעלם מ-maximum-scale מאז iOS 10, אז הוא נשאר זמין; בכרום
+  // אנדרואיד ההגבלה חלה רק בזמן הפוקוס. אם הזום כבר קרה (למשל
+  // פוקוס לפני שהמאזין נרשם), החלת ה-meta מחדש מכריחה את ספארי
+  // לחשב את ה-viewport מחדש ולהחזיר את ה-scale ל-1.
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="viewport"]')
+    if (!meta) return
+    const BASE = 'width=device-width, initial-scale=1.0, viewport-fit=cover'
+    const CAPPED = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover'
+    let capped = false
+    let restoreTimer = null
+
+    function capZoom() {
+      if (capped) return
+      capped = true
+      meta.setAttribute('content', CAPPED)
+    }
+    function restoreZoom() {
+      if (!capped) return
+      capped = false
+      meta.setAttribute('content', BASE)
+    }
+    function resetZoomIfStuck() {
+      const vv = window.visualViewport
+      if (!vv || vv.scale <= 1.01) return
+      capZoom()
+      // reflow מכריח את ספארי להחיל את ה-meta מחדש — ה-scale חוזר ל-1.
+      void document.body?.offsetHeight
+      window.setTimeout(restoreZoom, 150)
+    }
+    function onFocusIn(event) {
+      const el = event.target
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA')) capZoom()
+    }
+    function onFocusOut() {
+      // המקלדת נסגרת — אם הדף נשאר מוגדל, מחזירים אותו; אחר כך
+      // מחזירים את ה-meta לרגיל כדי ש-pinch-zoom יישאר זמין.
+      if (restoreTimer) window.clearTimeout(restoreTimer)
+      restoreTimer = window.setTimeout(() => {
+        resetZoomIfStuck()
+        restoreZoom()
+      }, 100)
+    }
+    function onViewportResize() {
+      // גיבוי: המקלדת נסגרה (הגובה חזר) והדף עדיין מוגדל.
+      const vv = window.visualViewport
+      if (!vv) return
+      const keyboardClosed = window.innerHeight - vv.height < 120
+      if (keyboardClosed && vv.scale > 1.01 && !document.activeElement?.matches?.('input, select, textarea')) {
+        resetZoomIfStuck()
+      }
+    }
+
+    document.addEventListener('focusin', onFocusIn)
+    document.addEventListener('focusout', onFocusOut)
+    window.visualViewport?.addEventListener('resize', onViewportResize)
+    return () => {
+      document.removeEventListener('focusin', onFocusIn)
+      document.removeEventListener('focusout', onFocusOut)
+      window.visualViewport?.removeEventListener('resize', onViewportResize)
+      if (restoreTimer) window.clearTimeout(restoreTimer)
+      restoreZoom()
+    }
+  }, [])
+
   useEffect(() => {
     function handleSessionExpired() {
       clearSession()
@@ -127,6 +197,16 @@ export default function App() {
     if (session) refreshStatus(session)
     else setStatusLoading(false)
   }, [session])
+
+  // כל מעבר מסך מתחיל מראש הדף: אחרי התחברות (המקלדת הייתה פתוחה
+  // להקלדת הקוד) הדפדפן עלול להשאיר את מיקום הגלילה, ואז הכותרת
+  // העליונה של מסך הבית חתוכה — רואים רק שבריר מהלוגו. גלילה
+  // לראש הדף בכל מעבר מסך מבטיחה שהכותרת גלויה במלואה מיד.
+  useEffect(() => {
+    window.scrollTo(0, 0)
+    if (document.documentElement) document.documentElement.scrollTop = 0
+    if (document.body) document.body.scrollTop = 0
+  }, [screen])
 
 
   async function refreshStatus(current = session) {
@@ -469,16 +549,6 @@ export default function App() {
       )
     }
 
-    if (screen === 'notifications') {
-      return (
-        <NotificationsSettings
-          session={session}
-          onBack={() => setScreen('profile')}
-          onMenu={openMenu}
-        />
-      )
-    }
-
     if (screen === 'about') {
       return (
         <About
@@ -568,7 +638,6 @@ export default function App() {
           onMenu={openMenu}
           onLogout={logout}
           onShifts={() => openShifts('profile')}
-          onNotifications={() => setScreen('notifications')}
           onAbout={() => setScreen('about')}
           onChangePin={() => setScreen('changePin')}
         />

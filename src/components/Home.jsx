@@ -304,6 +304,10 @@ export default function Home({
   const latestPending = confirmations.find((item) => item.status === 'pending')
   const todayIsClosed = closedDaysMap.has(todayKey)
   const selectedIsClosed = selectedDay ? closedDaysMap.has(selectedDay) : false
+  // החודש של היום הנבחר אושר וננעל — העובדת לא יכולה לערוך בו דיווחים.
+  const selectedLocked = selectedDay
+    ? confirmations.some((item) => item.month === selectedDay.slice(0, 7) && item.status === 'confirmed')
+    : false
 
   function moveMonth(offset) {
     setMonthDate(current => new Date(current.getFullYear(), current.getMonth() + offset, 1))
@@ -392,7 +396,9 @@ export default function Home({
     } catch (requestError) {
       setDeleteError(requestError.message === 'HISTORY_RECORD_NOT_FOUND'
         ? t('reportNotFound')
-        : t('cannotDeleteReport'))
+        : requestError.message === 'MONTH_LOCKED'
+          ? t('monthLockedError')
+          : t('cannotDeleteReport'))
     } finally {
       setDeleteSaving(false)
     }
@@ -436,7 +442,9 @@ export default function Home({
             ? t('closedDaySave')
             : requestError.message === 'NOT_GLOBAL_EMPLOYEE'
               ? t('globalNoHours')
-              : requestError.message || t('cannotSaveReport'),
+              : requestError.message === 'MONTH_LOCKED'
+                ? t('monthLockedError')
+                : requestError.message || t('cannotSaveReport'),
       )
     } finally {
       setEditorSaving(false)
@@ -734,33 +742,41 @@ export default function Home({
                         {item.note && <div className="detail-note">{displayNote(item.note, t)}</div>}
                       </>
                     )}
-                    <div className="calendar-detail-actions">
-                      {!(isGlobal && item.source === 'attendance') && !isMarkedRecord(item) && (
-                        <button type="button" className="calendar-edit-button" onClick={() => openEdit(item)}>{t('edit')}</button>
-                      )}
-                      <button type="button" className="calendar-delete-button" onClick={() => requestDelete(item)}>{t('delete')}</button>
-                    </div>
+                    {!selectedLocked && (
+                      <div className="calendar-detail-actions">
+                        {!(isGlobal && item.source === 'attendance') && !isMarkedRecord(item) && (
+                          <button type="button" className="calendar-edit-button" onClick={() => openEdit(item)}>{t('edit')}</button>
+                        )}
+                        <button type="button" className="calendar-delete-button" onClick={() => requestDelete(item)}>{t('delete')}</button>
+                      </div>
+                    )}
                   </article>
                 ))}
 
-                <div className="calendar-add-title">{t('addReportToday')}</div>
-                {selectedIsSaturday && (
-                  <div className="saturday-note">{t('saturdayDayNote')}</div>
+                {selectedLocked ? (
+                  <div className="month-locked-note">🔒 {t('monthLockedNote')}</div>
+                ) : (
+                  <>
+                    <div className="calendar-add-title">{t('addReportToday')}</div>
+                    {selectedIsSaturday && (
+                      <div className="saturday-note">{t('saturdayDayNote')}</div>
+                    )}
+                    {selectedIsClosed && !selectedIsSaturday && (
+                      <div className="saturday-note">
+                        {t('closedDayDayNote')}
+                        {closedDaysMap.get(selectedDay) ? (
+                          <> — <strong>{closedDaysMap.get(selectedDay)}</strong></>
+                        ) : ''}
+                      </div>
+                    )}
+                    <div className="calendar-add-actions">
+                      {!isGlobal && (
+                        <button type="button" className="calendar-add-button hours" onClick={openNewManual} disabled={selectedIsSaturday || selectedIsClosed}>{t('addHours')}</button>
+                      )}
+                      <button type="button" className="calendar-add-button absence" onClick={openNewAbsence}>{t('addAbsence')}</button>
+                    </div>
+                  </>
                 )}
-                {selectedIsClosed && !selectedIsSaturday && (
-                  <div className="saturday-note">
-                    {t('closedDayDayNote')}
-                    {closedDaysMap.get(selectedDay) ? (
-                      <> — <strong>{closedDaysMap.get(selectedDay)}</strong></>
-                    ) : ''}
-                  </div>
-                )}
-                <div className="calendar-add-actions">
-                  {!isGlobal && (
-                    <button type="button" className="calendar-add-button hours" onClick={openNewManual} disabled={selectedIsSaturday || selectedIsClosed}>{t('addHours')}</button>
-                  )}
-                  <button type="button" className="calendar-add-button absence" onClick={openNewAbsence}>{t('addAbsence')}</button>
-                </div>
               </>
             )}
 

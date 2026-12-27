@@ -28,11 +28,12 @@
 // רשומת שעות של עובדת גלובלית זורקים NOT_GLOBAL_EMPLOYEE.
 // רשומות שעות ישנות של עובדת גלובלית (נתוני דמו) נשארות כפי שהן.
 //
-// צבירת ימי חופשה ומחלה אוטומטית (ראו computeBalances ב-payroll.js):
-// חופשה — ימי חופשה בחודש שהוגדרו לעובדת (ברירת מחדל 1) כפול
-// חודשי עבודה מלאים מאז תאריך התחלה, פחות ימי חופשה שנוצלו.
-// מחלה — 1.5 ימים לחודש עד צבירה כוללת של 90 ימים, פחות ימי
-// מחלה שנוצלו. יתרת פתיחה נשמרת לכל עובדת, ויתרה ידנית ישנה
+// צבירת ימי חופשה ומחלה אוטומטית לפי החוק (ראו computeBalances
+// ב-payroll.js): חופשה — זכאות שנתית לפי ותק (12–20 ימים בשנה)
+// חלקי 12 לחודש, לפי חודשי עבודה מלאים, יחסי לימי העבודה
+// השבועיים של עובדת חלקית; מחלה — 1.5 ימים לחודש (יחסי למשרה
+// חלקית ולחודש חלקי) עד צבירה כוללת של 90 ימים. ימי חופשה/מחלה
+// שנוצלו מקוזזים. יתרת פתיחה נשמרת לכל עובדת, ויתרה ידנית ישנה
 // עוברת אליה. היתרות מוצגות מחושבות (בטופס, בסיכום ובתלוש).
 //
 // למעבר ל-API האמיתי: ב-src/api.js לשנות את USE_MOCK ל-false
@@ -96,10 +97,12 @@ function employeeDefaults(employee) {
   if (employee.hishtalmutEmployeePct == null) employee.hishtalmutEmployeePct = 2.5
   if (employee.hishtalmutEmployerPct == null) employee.hishtalmutEmployerPct = 7.5
   if (employee.severancePct == null) employee.severancePct = 6
-  // צבירת חופשה/מחלה אוטומטית: יתרת פתיחה + צבירה לפי חודשי
-  // עבודה מלאים − ימים שנוצלו. יתרה ידנית ישנה (vacationBalance /
-  // sickBalance) עוברת ליתרת הפתיחה, כדי ששום נתון לא יאבד.
-  if (employee.vacationAccrualPerMonth == null) employee.vacationAccrualPerMonth = 1
+  // צבירת חופשה/מחלה אוטומטית לפי החוק: יתרת פתיחה + צבירה
+  // לפי חודשי עבודה מלאים − ימים שנוצלו. יתרה ידנית ישנה
+  // (vacationBalance / sickBalance) עוברת ליתרת הפתיחה, כדי
+  // ששום נתון לא יאבד. השדה הידני הישן vacationAccrualPerMonth
+  // (ימי חופשה בחודש) הוסר — הצבירה מחושבת מהחוק, ונמחק מהנתונים.
+  delete employee.vacationAccrualPerMonth
   if (employee.vacationOpeningBalance == null) {
     employee.vacationOpeningBalance = employee.vacationBalance ?? 0
   }
@@ -123,16 +126,82 @@ function usedDaysByType(db, employeeId, type) {
   return keys.size
 }
 
+// ימי עבודה שבועיים רגילים של עובדת — לצבירה יחסית של עובדת
+// חלקית (שעתית). קודם מהמשמרות המתוכננות: השבוע האחרון שיש בו
+// משמרות עבורה, מספר ימי השבוע השונים בו. אם אין משמרות בכלל —
+// מימי העבודה בפועל בחודש היעד (ימי שבוע שונים עם רשומת נוכחות).
+// אם אין גם רשומות — ברירת מחדל שבוע מלא (5 ימים).
+// מחזיר { days, source: 'shifts' | 'actual' | 'default' }.
+function weeklyWorkdaysFor(db, employeeId, asOf = new Date()) {
+  const shifts = (db.shifts || []).filter((item) => item.employeeId === employeeId && item.date)
+  if (shifts.length > 0) {
+    const latest = shifts.map((item) => item.date).sort().pop()
+    const latestDate = new Date(`${latest}T12:00:00`)
+    const weekStart = new Date(latestDate)
+    weekStart.setDate(latestDate.getDate() - latestDate.getDay())
+    const weekEnd = new Date(weekStart)
+    weekEnd.setDate(weekStart.getDate() + 6)
+    const days = new Set(
+      shifts
+        .filter((item) => {
+          const date = new Date(`${item.date}T12:00:00`)
+          return date >= weekStart && date <= weekEnd
+        })
+        .map((item) => item.date),
+    )
+    if (days.size > 0) return { days: days.size, source: 'shifts' }
+  }
+  const target = asOf instanceof Date ? asOf : new Date(`${asOf}T12:00:00`)
+  const monthKey = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}`
+  const weekdays = new Set()
+  for (const record of db.attendance || []) {
+    if (record.employeeId !== employeeId || !record.date) continue
+    if (!String(record.date).startsWith(monthKey)) continue
+    weekdays.add(new Date(`${record.date}T12:00:00`).getDay())
+  }
+  if (weekdays.size > 0) return { days: weekdays.size, source: 'actual' }
+  return { days: 5, source: 'default' }
+}
+
+// ימי עבודה בפועל בחודש היעד (עד תאריך היעד) — לצבירת מחלה
+// של חודש חלקי. 0 אם חודש היעד כבר נספר כחודש עבודה מלא
+// (יום החודש של תאריך ההתחלה כבר חל החודש). חודש תחילת
+// העבודה עצמו תמיד חלקי, וגם עובדת בלי תאריך התחלה.
+function partialMonthWorkdaysFor(db, employee, asOf = new Date()) {
+  const startDate = employee.startDate || ''
+  const target = asOf instanceof Date ? asOf : new Date(`${asOf}T12:00:00`)
+  if (Number.isNaN(target.getTime())) return 0
+  const monthKey = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}`
+  if (startDate && startDate.slice(0, 7) !== monthKey) {
+    const startDay = Number(startDate.slice(8, 10)) || 1
+    const daysInMonth = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
+    if (target.getDate() >= Math.min(startDay, daysInMonth)) return 0
+  }
+  const asOfKey = todayKey(target)
+  const days = new Set()
+  for (const record of db.attendance || []) {
+    if (record.employeeId !== employee.id || !record.date) continue
+    if (!String(record.date).startsWith(monthKey)) continue
+    if (String(record.date) > asOfKey) continue
+    days.add(record.date)
+  }
+  return days.size
+}
+
 // יתרות חופשה/מחלה מחושבות לעובדת, נכון לתאריך יעד
 // (תאריך 'YYYY-MM-DD' או אובייקט Date; ברירת מחדל: היום).
 function balancesFor(db, employee, asOf = new Date()) {
+  const weekly = weeklyWorkdaysFor(db, employee.id, asOf)
   return computeBalances({
     startDate: employee.startDate || '',
-    vacationAccrualPerMonth: employee.vacationAccrualPerMonth ?? 1,
     vacationOpeningBalance: employee.vacationOpeningBalance ?? employee.vacationBalance ?? 0,
     sickOpeningBalance: employee.sickOpeningBalance ?? employee.sickBalance ?? 0,
     vacationUsed: usedDaysByType(db, employee.id, 'חופשה'),
     sickUsed: usedDaysByType(db, employee.id, 'מחלה'),
+    weeklyWorkdays: weekly.days,
+    weeklyWorkdaysSource: weekly.source,
+    isPartTime: employee.payType !== 'monthly',
+    partialMonthWorkdays: partialMonthWorkdaysFor(db, employee, asOf),
     asOf,
   })
 }
@@ -381,6 +450,10 @@ function seedDb() {
     closedDays: [],
     // אישורי שעות חודשיים: { employeeId, month: 'YYYY-MM', confirmedAt: ISO }.
     confirmations: [],
+    // יומן שינויים (audit log): { id, at: ISO, employeeId, employeeName,
+    // actorName, actorRole: 'staff' | 'manager', kind, summary, date }.
+    // כל שינוי בדיווחי נוכחות/היעדרות, אישור חודש ופתיחת נעילה נרשם כאן.
+    auditLog: [],
   }
 }
 
@@ -415,6 +488,26 @@ function loadDb() {
           })
           .filter(Boolean)
         if (!Array.isArray(parsed.confirmations)) parsed.confirmations = []
+        if (!Array.isArray(parsed.auditLog)) parsed.auditLog = []
+        // מיגרציה: רשומות הדמו של נובמבר 2026 לאנה (1–5.11, 07:45–16:30)
+        // נוספו ל-seedDb מאוחר — מסדי נתונים קיימים לא קיבלו אותן, ולכן
+        // כרטיס אישור החודש לא הופיע בהם (הסיכום הראה 0 ימי עבודה).
+        // מוסיפים רק תאריכים חסרים, בלי לשכפל רשומות קיימות.
+        for (const day of ['01', '02', '03', '04', '05']) {
+          const date = `2026-11-${day}`
+          if (!parsed.attendance.some((item) => item.employeeId === '1' && item.date === date)) {
+            parsed.attendance.push({
+              id: uid(),
+              employeeId: '1',
+              date,
+              start: '07:45',
+              end: '16:30',
+              total: totalBetween('07:45', '16:30'),
+              reportType: 'נוכחות',
+              note: '',
+            })
+          }
+        }
         for (const employee of parsed.employees) {
           if (employee.idNumber == null) employee.idNumber = ''
           if (employee.phone == null) employee.phone = ''
@@ -589,15 +682,24 @@ function startWork(db, params) {
   const status = getTodayStatus(db, session.employeeId)
   if (status.start) throw new Error('ALREADY_STARTED')
 
+  const start = nowTime()
   db.attendance.push({
     id: uid(),
     employeeId: session.employeeId,
     date: todayKey(),
-    start: nowTime(),
+    start,
     end: '',
     total: '',
     reportType: 'נוכחות',
     note: '',
+  })
+  logChange(db, {
+    employeeId: session.employeeId,
+    actorName: actorNameFor(db, session),
+    actorRole: session.role,
+    kind: 'clock-in',
+    summary: `כניסה ${start}`,
+    date: todayKey(),
   })
   saveDb(db)
 
@@ -628,6 +730,14 @@ function endWork(db, params) {
 
   record.end = nowTime()
   record.total = totalBetween(record.start, record.end)
+  logChange(db, {
+    employeeId: session.employeeId,
+    actorName: actorNameFor(db, session),
+    actorRole: session.role,
+    kind: 'clock-out',
+    summary: `יציאה ${record.end}`,
+    date: today,
+  })
   saveDb(db)
 
   return { status: getTodayStatus(db, session.employeeId) }
@@ -656,6 +766,14 @@ function markWorked(db, params) {
   })
   // דיווח חדש בחודש שאושר מבטל את האישור — צריך לאשר מחדש.
   clearConfirmation(db, session.employeeId, todayKey().slice(0, 7))
+  logChange(db, {
+    employeeId: session.employeeId,
+    actorName: actorNameFor(db, session),
+    actorRole: session.role,
+    kind: 'mark',
+    summary: 'סומנה נוכחות',
+    date: todayKey(),
+  })
   saveDb(db)
 
   return { status: getTodayStatus(db, session.employeeId) }
@@ -677,6 +795,14 @@ function unmarkWorked(db, params) {
   if (index === -1) throw new Error('NOT_MARKED')
   db.attendance.splice(index, 1)
   clearConfirmation(db, session.employeeId, today.slice(0, 7))
+  logChange(db, {
+    employeeId: session.employeeId,
+    actorName: actorNameFor(db, session),
+    actorRole: session.role,
+    kind: 'unmark',
+    summary: 'בוטל סימון נוכחות',
+    date: today,
+  })
   saveDb(db)
 
   return { status: getTodayStatus(db, session.employeeId) }
@@ -694,6 +820,8 @@ function saveManual(db, params) {
   if (isSaturdayKey(params.date)) throw new Error('NO_WORK_SATURDAY')
   if (isClosedDay(db, params.date)) throw new Error('NO_WORK_CLOSED_DAY')
   if (end - start < 0) throw new Error('INVALID_TIME_RANGE')
+  // חודש שאושר נעול — העובדת לא יכולה להוסיף בו דיווחים.
+  requireMonthUnlocked(db, session, session.employeeId, String(params.date).slice(0, 7))
 
   db.attendance.push({
     id: uid(),
@@ -707,6 +835,14 @@ function saveManual(db, params) {
   })
   // דיווח חדש בחודש שאושר מבטל את האישור — צריך לאשר מחדש.
   clearConfirmation(db, session.employeeId, String(params.date).slice(0, 7))
+  logChange(db, {
+    employeeId: session.employeeId,
+    actorName: actorNameFor(db, session),
+    actorRole: session.role,
+    kind: 'manual-add',
+    summary: `נוספו שעות ${params.start}–${params.end}`,
+    date: String(params.date),
+  })
   saveDb(db)
 
   return { saved: true }
@@ -718,6 +854,8 @@ function saveAbsence(db, params) {
   if (!params.from || !params.to || !params.type) {
     throw new Error('INVALID_ABSENCE_DATA')
   }
+  // חודש שאושר נעול — העובדת לא יכולה להוסיף בו היעדרות.
+  requireRangeUnlocked(db, session, session.employeeId, String(params.from), String(params.to))
 
   db.absences.push({
     id: uid(),
@@ -729,6 +867,14 @@ function saveAbsence(db, params) {
     createdAt: Date.now(),
   })
   clearConfirmationsForRange(db, session.employeeId, String(params.from), String(params.to))
+  logChange(db, {
+    employeeId: session.employeeId,
+    actorName: actorNameFor(db, session),
+    actorRole: session.role,
+    kind: 'absence-add',
+    summary: `נוספה היעדרות ${params.type} ${formatRangeShort(params.from, params.to)}`,
+    date: String(params.from),
+  })
   saveDb(db)
 
   return { saved: true }
@@ -782,11 +928,28 @@ function updateHistory(db, params) {
     if (isClosedDay(db, params.date)) throw new Error('NO_WORK_CLOSED_DAY')
 
     const oldMonth = String(record.date).slice(0, 7)
+    const oldDate = record.date
+    const oldStart = record.start
+    const oldEnd = record.end
+    // חודש שאושר נעול — העובדת לא יכולה לערוך בו דיווחים
+    // (גם לא להעביר דיווח מחודש נעול לחודש אחר, ולהפך).
+    requireMonthUnlocked(db, session, session.employeeId, oldMonth)
+    requireMonthUnlocked(db, session, session.employeeId, String(params.date).slice(0, 7))
     record.date = String(params.date)
     record.start = params.start
     record.end = params.end
     record.total = formatTotal(end - start)
     record.note = String(params.note || '')
+    logChange(db, {
+      employeeId: session.employeeId,
+      actorName: actorNameFor(db, session),
+      actorRole: session.role,
+      kind: 'attendance-edit',
+      summary: String(params.date) === oldDate
+        ? `עריכת שעות ${formatDateShort(params.date)}: ${params.start}–${params.end} (היה: ${oldStart}–${oldEnd})`
+        : `עריכת שעות ${formatDateShort(params.date)}: ${params.start}–${params.end} (היה: ${formatDateShort(oldDate)} ${oldStart}–${oldEnd})`,
+      date: String(params.date),
+    })
     // עריכת דיווח בחודש שאושר מבטלת את האישור (גם החודש הישן וגם החדש).
     clearConfirmation(db, session.employeeId, oldMonth)
     clearConfirmation(db, session.employeeId, String(params.date).slice(0, 7))
@@ -802,10 +965,22 @@ function updateHistory(db, params) {
 
     const oldFrom = record.from
     const oldTo = record.to
+    const oldType = record.type
+    // חודש שאושר נעול — העובדת לא יכולה לערוך בו היעדרות.
+    requireRangeUnlocked(db, session, session.employeeId, oldFrom, oldTo)
+    requireRangeUnlocked(db, session, session.employeeId, String(params.from), String(params.to))
     record.from = String(params.from)
     record.to = String(params.to)
     record.type = String(params.type)
     record.note = String(params.note || '')
+    logChange(db, {
+      employeeId: session.employeeId,
+      actorName: actorNameFor(db, session),
+      actorRole: session.role,
+      kind: 'absence-edit',
+      summary: `עריכת היעדרות ${params.type} ${formatRangeShort(params.from, params.to)} (היה: ${oldType} ${formatRangeShort(oldFrom, oldTo)})`,
+      date: String(params.from),
+    })
     clearConfirmationsForRange(db, session.employeeId, oldFrom, oldTo)
     clearConfirmationsForRange(db, session.employeeId, String(params.from), String(params.to))
   }
@@ -832,7 +1007,23 @@ function deleteHistory(db, params) {
   if (index === -1) throw new Error('HISTORY_RECORD_NOT_FOUND')
 
   const removed = list[index]
+  // חודש שאושר נעול — העובדת לא יכולה למחוק בו דיווחים.
+  if (params.source === 'attendance') {
+    requireMonthUnlocked(db, session, session.employeeId, String(removed.date).slice(0, 7))
+  } else {
+    requireRangeUnlocked(db, session, session.employeeId, removed.from, removed.to)
+  }
   list.splice(index, 1)
+  logChange(db, {
+    employeeId: session.employeeId,
+    actorName: actorNameFor(db, session),
+    actorRole: session.role,
+    kind: params.source === 'attendance' ? 'attendance-delete' : 'absence-delete',
+    summary: params.source === 'attendance'
+      ? `נמחקה רשומת שעות ${formatDateShort(removed.date)} ${removed.start}–${removed.end}`
+      : `נמחקה היעדרות ${removed.type} ${formatRangeShort(removed.from, removed.to)}`,
+    date: params.source === 'attendance' ? String(removed.date) : String(removed.from),
+  })
   // מחיקת דיווח בחודש שאושר מבטלת את האישור.
   if (params.source === 'attendance') {
     clearConfirmation(db, session.employeeId, String(removed.date).slice(0, 7))
@@ -913,6 +1104,69 @@ function clearConfirmationsForRange(db, employeeId, from, to) {
   }
 }
 
+// --- נעילת חודש לאחר אישור + יומן שינויים ---
+// חודש שאושר ננעל לעובדת: היא לא יכולה לערוך, להוסיף או למחוק
+// דיווחים בו. רק המנהל יכול לפתוח את הנעילה (unlockMonth).
+// עריכה של המנהל בחודש נעול מותרת, ומבטלת את האישור (כמו קודם).
+
+function isMonthLocked(db, employeeId, month) {
+  return (db.confirmations || []).some(
+    (item) => item.employeeId === employeeId && item.month === month,
+  )
+}
+
+function requireMonthUnlocked(db, session, employeeId, month) {
+  if (session?.role === 'manager') return
+  if (isMonthLocked(db, employeeId, month)) throw new Error('MONTH_LOCKED')
+}
+
+function requireRangeUnlocked(db, session, employeeId, from, to) {
+  if (!from || !to) return
+  const months = new Set()
+  for (const key of daysInclusiveKeys(from, to)) months.add(key.slice(0, 7))
+  for (const month of months) requireMonthUnlocked(db, session, employeeId, month)
+}
+
+function actorNameFor(db, session) {
+  if (session?.role === 'manager') return MANAGER.name
+  const employee = (db.employees || []).find((item) => item.id === session?.employeeId)
+  return employee ? employee.name : ''
+}
+
+function employeeNameFor(db, employeeId) {
+  const employee = (db.employees || []).find((item) => item.id === employeeId)
+  return employee ? employee.name : ''
+}
+
+// רישום שינוי ביומן. נשמר ב-localStorage עם שאר הנתונים;
+// נשמרים עד 500 הרשומות האחרונות.
+function logChange(db, { employeeId, actorName, actorRole, kind, summary, date }) {
+  if (!Array.isArray(db.auditLog)) db.auditLog = []
+  db.auditLog.push({
+    id: uid(),
+    at: new Date().toISOString(),
+    employeeId: String(employeeId || ''),
+    employeeName: employeeNameFor(db, employeeId),
+    actorName: String(actorName || ''),
+    actorRole: actorRole === 'manager' ? 'manager' : 'staff',
+    kind: String(kind || ''),
+    summary: String(summary || ''),
+    date: String(date || ''),
+  })
+  if (db.auditLog.length > 500) db.auditLog = db.auditLog.slice(-500)
+}
+
+function formatDateShort(key) {
+  const parts = String(key || '').split('-')
+  if (parts.length !== 3) return String(key || '')
+  return `${parts[2]}.${parts[1]}`
+}
+
+function formatRangeShort(from, to) {
+  if (!to || to === from) return formatDateShort(from)
+  return `${formatDateShort(from)}–${formatDateShort(to)}`
+}
+
 // חודשים סגורים שיש בהם דיווחים, עם מצב האישור של העובדת המחוברת.
 function getMyConfirmations(db, params) {
   const session = findSession(db, params.session)
@@ -963,8 +1217,56 @@ function confirmMonth(db, params) {
   } else {
     db.confirmations.push({ employeeId, month, confirmedAt })
   }
+  logChange(db, {
+    employeeId,
+    actorName: actorNameFor(db, session),
+    actorRole: session.role,
+    kind: 'confirm',
+    summary: `אושר חודש ${month}`,
+    date: month,
+  })
   saveDb(db)
   return { month, status: 'confirmed', confirmedAt }
+}
+
+// פתיחת נעילה של חודש שאושר — מנהל בלבד. האישור חוזר ל"ממתין",
+// והעובדת צריכה לאשר מחדש אחרי כל שינוי. הפתיחה נרשמת ביומן.
+function unlockMonth(db, params) {
+  requireManager(db, params)
+  const employeeId = String(params.employeeId || '')
+  const month = String(params.month || '')
+  if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('INVALID_MONTH')
+  if (!Array.isArray(db.confirmations)) db.confirmations = []
+  const index = db.confirmations.findIndex(
+    (item) => item.employeeId === employeeId && item.month === month,
+  )
+  if (index === -1) throw new Error('NOT_CONFIRMED')
+  db.confirmations.splice(index, 1)
+  const session = findSession(db, params.session)
+  logChange(db, {
+    employeeId,
+    actorName: actorNameFor(db, session),
+    actorRole: 'manager',
+    kind: 'unlock',
+    summary: `נפתחה נעילת ${month}`,
+    date: month,
+  })
+  saveDb(db)
+  return { month, status: 'pending', unlocked: true }
+}
+
+// יומן שינויים — מנהל בלבד. החדש ביותר ראשון; סינון לפי עובדת
+// ו/או חודש (החודש נגזר מתאריך הרשומה).
+function getAuditLog(db, params) {
+  requireManager(db, params)
+  const employeeId = String(params.employeeId || '')
+  const month = String(params.month || '')
+  const limit = Math.min(Math.max(Number(params.limit) || 200, 1), 500)
+  let entries = Array.isArray(db.auditLog) ? [...db.auditLog] : []
+  if (employeeId) entries = entries.filter((item) => item.employeeId === employeeId)
+  if (month) entries = entries.filter((item) => String(item.date || '').slice(0, 7) === month)
+  entries.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
+  return { entries: entries.slice(0, limit) }
 }
 
 // מצב האישור לכל העובדות הפעילות בחודש נתון (מנהל בלבד).
@@ -1286,15 +1588,15 @@ function getEmployeeSummary(db, params) {
 }
 
 function publicEmployee(employee, db = null) {
-  // יתרות מוצגות מחושבות (צבירה אוטומטית), נכון להיום.
+  // יתרות מוצגות מחושבות (צבירה אוטומטית לפי החוק), נכון להיום.
   const balances = db
     ? balancesFor(db, employee, new Date())
-    : {
-        vacationBalance: employee.vacationBalance ?? null,
-        sickBalance: employee.sickBalance ?? null,
-        vacationUsed: 0,
-        sickUsed: 0,
-      }
+    : computeBalances({
+        startDate: employee.startDate || '',
+        vacationOpeningBalance: employee.vacationOpeningBalance ?? employee.vacationBalance ?? 0,
+        sickOpeningBalance: employee.sickOpeningBalance ?? employee.sickBalance ?? 0,
+        isPartTime: employee.payType !== 'monthly',
+      })
   return {
     id: employee.id,
     name: employee.name,
@@ -1313,7 +1615,11 @@ function publicEmployee(employee, db = null) {
     hishtalmutEmployeePct: employee.hishtalmutEmployeePct ?? 2.5,
     hishtalmutEmployerPct: employee.hishtalmutEmployerPct ?? 7.5,
     severancePct: employee.severancePct ?? 6,
-    vacationAccrualPerMonth: employee.vacationAccrualPerMonth ?? 1,
+    annualVacationEntitlement: balances.annualVacationEntitlement ?? 12,
+    vacationMonthlyRate: balances.vacationMonthlyRate ?? 1,
+    sickMonthlyRate: balances.sickMonthlyRate ?? 1.5,
+    weeklyWorkdays: balances.weeklyWorkdays ?? 5,
+    weeklyWorkdaysSource: balances.weeklyWorkdaysSource || 'default',
     vacationOpeningBalance: employee.vacationOpeningBalance ?? employee.vacationBalance ?? 0,
     sickOpeningBalance: employee.sickOpeningBalance ?? employee.sickBalance ?? 0,
     vacationBalance: balances.vacationBalance,
@@ -1350,14 +1656,9 @@ function readEmployeeExtras(params) {
     if (!Number.isFinite(value) || value < 0 || value > 8.33) throw new Error('INVALID_EMPLOYEE_DATA')
     extras.severancePct = value
   }
-  // צבירת חופשה אוטומטית: ימי חופשה בחודש (ברירת מחדל 1).
-  if (params.vacationAccrualPerMonth !== undefined) {
-    const rate = Number(params.vacationAccrualPerMonth)
-    extras.vacationAccrualPerMonth =
-      Number.isFinite(rate) && rate >= 0 && rate <= 5 ? rate : 1
-  }
   // יתרות פתיחה — הבסיס שממנו הצבירה האוטומטית ממשיכה.
   // (יתרה ידנית ישנה, אם נשלחה, נחשבת כיתרת פתיחה.)
+  // שדה "ימי חופשה בחודש" הידני הוסר — הצבירה מחושבת מהחוק.
   if (params.vacationOpeningBalance !== undefined || params.vacationBalance !== undefined) {
     const raw = params.vacationOpeningBalance !== undefined ? params.vacationOpeningBalance : params.vacationBalance
     const value = raw === '' || raw == null ? 0 : Number(raw)
@@ -1700,6 +2001,10 @@ export async function mockApi(action, params = {}) {
       return { ok: true, ...getMyConfirmations(db, params) }
     case 'confirmMonth':
       return { ok: true, ...confirmMonth(db, params) }
+    case 'unlockMonth':
+      return { ok: true, ...unlockMonth(db, params) }
+    case 'getAuditLog':
+      return { ok: true, ...getAuditLog(db, params) }
     case 'getConfirmations':
       return { ok: true, ...getConfirmations(db, params) }
     case 'getPayroll':

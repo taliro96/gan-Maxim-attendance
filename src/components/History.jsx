@@ -37,6 +37,8 @@ export default function History({ session, onBack, onMenu }) {
   const [editing, setEditing] = useState(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  // חודשים שאושרו וננעלו — רשומות בהם לא ניתנות לעריכה.
+  const [lockedMonths, setLockedMonths] = useState([])
 
   function monthLabel(value) {
     if (!value) return t('allMonths')
@@ -64,6 +66,7 @@ export default function History({ session, onBack, onMenu }) {
 
   useEffect(() => {
     loadHistory()
+    loadLockedMonths()
   }, [session.session, session.employeeId])
 
   const filteredItems = useMemo(() => {
@@ -91,7 +94,43 @@ export default function History({ session, onBack, onMenu }) {
     if (page > totalPages) setPage(totalPages)
   }, [page, totalPages])
 
+  async function loadLockedMonths() {
+    try {
+      const result = await api('getMyConfirmations', {
+        session: session.session,
+        employeeId: session.employeeId,
+      })
+      setLockedMonths(
+        (result.confirmations || [])
+          .filter((item) => item.status === 'confirmed')
+          .map((item) => item.month),
+      )
+    } catch {
+      setLockedMonths([])
+    }
+  }
+
+  // האם הרשומה בחודש שאושר וננעל (היעדרות יכולה לחצות חודשים).
+  function isItemLocked(item) {
+    if (!lockedMonths.length) return false
+    const from = getItemDate(item)
+    const to = item.source === 'absence' ? (item.to || item.from) : item.date
+    if (!from || !to) return false
+    const start = new Date(`${from}T12:00:00`)
+    const end = new Date(`${to}T12:00:00`)
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return false
+    const cursor = new Date(start)
+    while (cursor <= end) {
+      const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`
+      if (lockedMonths.includes(key)) return true
+      cursor.setDate(cursor.getDate() + 1)
+    }
+    return false
+  }
+
   function openEdit(item) {
+    // חודש שאושר וננעל — הרשומה לא ניתנת לעריכה.
+    if (isItemLocked(item)) return
     // רשומת סימון (בלי שעות) ורשומת שעות של עובדת גלובלית לא נערכות.
     if (item.source === 'attendance' && (isGlobal || (!item.start && !item.end))) return
     setSaveError('')
@@ -135,7 +174,9 @@ export default function History({ session, onBack, onMenu }) {
       setSaveError(
         requestError.message === 'NO_WORK_SATURDAY'
           ? t('noWorkSaturdaySave')
-          : t('cannotSaveChanges'),
+          : requestError.message === 'MONTH_LOCKED'
+            ? t('monthLockedError')
+            : t('cannotSaveChanges'),
       )
     } finally {
       setSaving(false)
@@ -225,14 +266,16 @@ export default function History({ session, onBack, onMenu }) {
                           <div className="history-secondary">{daysBetween(item.from, item.to)} {countWord(daysBetween(item.from, item.to), [t('dayOne'), t('dayFew'), t('dayMany')], lang)}</div>
                         )}
                       </div>
-                      <button
-                        className="history-edit-button"
-                        type="button"
-                        onClick={() => openEdit(item)}
-                        aria-label={t('editAbsenceRecord')}
-                      >
-                        ✎
-                      </button>
+                      {!isItemLocked(item) && (
+                        <button
+                          className="history-edit-button"
+                          type="button"
+                          onClick={() => openEdit(item)}
+                          aria-label={t('editAbsenceRecord')}
+                        >
+                          ✎
+                        </button>
+                      )}
                     </article>
                   )
                 }
@@ -257,7 +300,7 @@ export default function History({ session, onBack, onMenu }) {
                         </>
                       )}
                     </div>
-                    {(!isGlobal && (item.start || item.end)) && (
+                    {(!isGlobal && (item.start || item.end) && !isItemLocked(item)) && (
                       <button
                         className="history-edit-button"
                         type="button"
