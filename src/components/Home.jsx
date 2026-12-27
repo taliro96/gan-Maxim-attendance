@@ -103,7 +103,6 @@ function getRecordsByDay(items) {
 function getStatusForDay(records) {
   if (!records?.length) return 'none'
   if (records.some(item => item.source === 'absence' && item.absenceType === 'מחלה')) return 'sick'
-  if (records.some(item => item.source === 'absence' && item.absenceType === 'בתשלום על חשבון המערכת')) return 'systemPaid'
   if (records.some(item => item.source === 'absence')) return 'vacation'
   // רשומת נוכחות עם שעות — אחרת זה סימון נוכחות של עובדת גלובלית.
   if (records.some(item => item.source === 'attendance' && (item.start || item.end))) return 'attendance'
@@ -380,7 +379,6 @@ export default function Home({
       totalMinutes,
       vacationDays: countAbsenceDays(history, 'חופשה', modalYear, modalMonth - 1),
       sickDays: countAbsenceDays(history, 'מחלה', modalYear, modalMonth - 1),
-      systemPaidDays: countAbsenceDays(history, 'בתשלום על חשבון המערכת', modalYear, modalMonth - 1),
     }
   }, [history, confirmModalMonth, modalDays])
   const selectedRecords = selectedDay ? recordsByDay.get(selectedDay) || [] : []
@@ -712,7 +710,7 @@ export default function Home({
                 <button
                   key={cell.key}
                   type="button"
-                  className={`calendar-day ${cell.outside ? 'outside' : ''} ${kind} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''} ${isSaturday ? 'saturday' : ''} ${isClosed ? 'closed' : ''}`}
+                  className={`calendar-day ${cell.outside ? 'outside' : ''} ${kind} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''} ${isSaturday ? 'saturday' : ''} ${isClosed && !isSaturday ? 'closed' : ''}`}
                   onClick={() => openDay(cell.key)}
                 >
                   <span className="calendar-day-number">{cell.day}</span>
@@ -730,7 +728,6 @@ export default function Home({
                   {!isSaturday && !isClosed && kind === 'none' && !cell.outside && <span className="calendar-day-dot none" />}
                   {!isSaturday && !isClosed && kind === 'vacation' && <span className="calendar-day-symbol vacation">☂</span>}
                   {!isSaturday && !isClosed && kind === 'sick' && <span className="calendar-day-symbol sick">✚</span>}
-                  {!isSaturday && !isClosed && kind === 'systemPaid' && <span className="calendar-day-symbol system-paid">₪</span>}
                 </button>
               )
             })}
@@ -744,7 +741,6 @@ export default function Home({
             )}
             <span><i className="legend-symbol vacation">☂</i> {t('legendVacation')}</span>
             <span><i className="legend-symbol sick">✚</i> {t('legendSick')}</span>
-            <span><i className="legend-symbol system-paid">₪</i> {t('legendSystemPaid')}</span>
             <span><i className="legend-dot none" /> {t('legendNoReport')}</span>
             <span><i className="legend-swatch saturday" /> {t('legendSaturday')}</span>
             <span><i className="legend-swatch closed" /> {t('legendClosedDay')}</span>
@@ -799,7 +795,7 @@ export default function Home({
                   <article className={`calendar-detail-card ${item.source === 'absence' ? 'absence-detail' : 'attendance-detail'}`} key={`${item.id || item.source}-${index}`}>
                     {item.source === 'absence' ? (
                       <>
-                        <div className="detail-title"><span>{item.absenceType === 'מחלה' ? '✚' : item.absenceType === 'בתשלום על חשבון המערכת' ? '₪' : '☂'}</span><strong>{absenceTypeLabel(item.absenceType, t)}</strong></div>
+                        <div className="detail-title"><span>{item.absenceType === 'מחלה' ? '✚' : '☂'}</span><strong>{absenceTypeLabel(item.absenceType, t)}</strong></div>
                         <div className="detail-row"><span>{t('period')}</span><strong>{formatDate(item.from, lang)}{item.to && item.to !== item.from ? ` – ${formatDate(item.to, lang)}` : ''}</strong></div>
                         {item.note && <div className="detail-note">{displayNote(item.note, t)}</div>}
                       </>
@@ -890,7 +886,7 @@ export default function Home({
                   </>
                 ) : (
                   <>
-                    <label>{t('absenceTypeLabel')}<select value={editor.data.type} onChange={e => updateEditor({ type: e.target.value })}><option value="חופשה">{t('vacation')}</option><option value="מחלה">{t('sick')}</option><option value="בתשלום על חשבון המערכת">{t('systemPaid')}</option></select></label>
+                    <label>{t('absenceTypeLabel')}<select value={editor.data.type} onChange={e => updateEditor({ type: e.target.value })}><option value="חופשה">{t('vacation')}</option><option value="מחלה">{t('sick')}</option></select></label>
                     <div className="calendar-editor-row">
                       <label>{t('fromDate')}<input type="date" value={editor.data.from} onChange={e => updateEditor({ from: e.target.value, to: editor.data.to < e.target.value ? e.target.value : editor.data.to })} required /></label>
                       <label>{t('toDate')}<input type="date" min={editor.data.from} value={editor.data.to} onChange={e => updateEditor({ to: e.target.value })} required /></label>
@@ -962,12 +958,6 @@ export default function Home({
                   <span className="confirm-stat-icon" aria-hidden="true">✚</span>
                   <strong>{modalSummary.sickDays}</strong><small>{t('sickDays')}</small>
                 </div>
-                {modalSummary.systemPaidDays > 0 && (
-                  <div className="confirm-stat confirm-stat-system">
-                    <span className="confirm-stat-icon" aria-hidden="true">₪</span>
-                    <strong>{modalSummary.systemPaidDays}</strong><small>{t('systemPaidShort')}</small>
-                  </div>
-                )}
               </div>
               {modalDays.length > 0 && (
                 <div className="confirm-day-list">
@@ -999,11 +989,10 @@ export default function Home({
                 <div className="confirm-day-total-row">
                   <span>{t('total')}</span>
                   <strong>
-                    <span>{modalSummary.days} {t('workDays')}</span>
-                    {!isGlobal && <span>{formatMinutes(modalSummary.totalMinutes)} {t('hours')}</span>}
-                    <span>{modalSummary.vacationDays} {t('vacationDays')}</span>
-                    <span>{modalSummary.sickDays} {t('sickDays')}</span>
-                    {modalSummary.systemPaidDays > 0 && <span>{modalSummary.systemPaidDays} {t('systemPaidShort')}</span>}
+                    <span className="confirm-total-work">{modalSummary.days} {t('workDays')}</span>
+                    {!isGlobal && <span className="confirm-total-hours">{formatMinutes(modalSummary.totalMinutes)} {t('hours')}</span>}
+                    <span className="confirm-total-vacation">{modalSummary.vacationDays} {t('vacationDays')}</span>
+                    <span className="confirm-total-sick">{modalSummary.sickDays} {t('sickDays')}</span>
                   </strong>
                 </div>
                 {modalConfirmed ? (
