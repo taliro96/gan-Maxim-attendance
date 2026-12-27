@@ -146,9 +146,11 @@ export function computeEmployer({
 // = הזכאות השנתית / 12, לפי חודשי עבודה מלאים. עובדת חלקית
 // (שעתית): באופן יחסי לימי העבודה השבועיים הרגילים שלה
 // (ימי עבודה בשבוע / 5). יתרת פתיחה 0 לכולן — היתרות
-// נצברות לפי החוק מתאריך ההתחלה בלבד. יתרת החופשה מוגבלת
-// לזכאות השנתית (לא צוברים מעבר לשנה אחת); היתרה לעולם
-// לא שלילית.
+// נצברות לפי החוק מתאריך ההתחלה בלבד.
+// התקרה היא על הצבירה, לא על התצוגה: בכל חודש היתרה עולה
+// בקצב החודשי עד הזכאות השנתית — ואז הצבירה נעצרת. כשנוצל
+// יום חופשה, היתרה יורדת, והצבירה מתחדשת בחודש הבא.
+// היתרה לעולם לא שלילית.
 // מחלה: 1.5 ימים לחודש עבודה מלא, עד צבירה כוללת של 90
 // ימים. חודש חלקי או משרה חלקית — באופן יחסי: ימי העבודה
 // בפועל בחודש / 21⅔ × 1.5.
@@ -214,6 +216,9 @@ export function fullMonthsBetween(startDate, asOf = new Date()) {
 // שהצבירה שלה יחסית לימי השבוע (מתוך 5). partialMonthWorkdays —
 // ימי עבודה בפועל בחודש היעד, כשהוא עוד לא חודש מלא (לצבירת
 // מחלה יחסית); 0 כשהחודש כבר נספר כמלא.
+// vacationUsedByMonth — פילוג ימי החופשה שנוצלו לפי חודש
+// ({ 'YYYY-MM': ימים }); אם לא נמסר, כל הניצול מיוחס לחודש
+// היעד (המקרה הבטוח: ניצול בחודש האחרון מוריד את היתרה).
 export function computeBalances({
   startDate = '',
   vacationUsed = 0,
@@ -222,6 +227,7 @@ export function computeBalances({
   weeklyWorkdaysSource = 'default',
   isPartTime = false,
   partialMonthWorkdays = 0,
+  vacationUsedByMonth = null,
   asOf = new Date(),
 } = {}) {
   const fullMonths = fullMonthsBetween(startDate, asOf)
@@ -231,12 +237,22 @@ export function computeBalances({
   const partTimeFactor = isPartTime ? weekDays / 5 : 1
   const vacationMonthlyRate = (annualEntitlement / 12) * partTimeFactor
   const vacationAccrued = round2(fullMonths * vacationMonthlyRate)
-  // תקרה: יתרת החופשה מוגבלת לזכאות השנתית (לעובדת חלקית —
-  // הזכאות השנתית היחסית). אין מינוס: היתרה לא יורדת מתחת ל-0.
+  // תקרה על הצבירה: יתרת החופשה מוגבלת לזכאות השנתית (לעובדת
+  // חלקית — הזכאות השנתית היחסית). הסימולציה חודש־אחר־חודש:
+  // בכל חודש היתרה עולה בקצב החודשי עד התקרה, ואז מופחתים
+  // הימים שנוצלו באותו חודש (רצפה 0). כך ניצול יום מוריד את
+  // היתרה גם כשהצבירה המצטברת מעל התקרה, והצבירה מתחדשת
+  // בחודש הבא. חודש צובר רק כשהוא חודש עבודה מלא.
   const vacationCap = round2(annualEntitlement * partTimeFactor)
-  const vacationBalance = Math.max(
-    0,
-    round2(Math.min(vacationAccrued - (Number(vacationUsed) || 0), vacationCap)),
+  const vacationBalance = round2(
+    simulateVacationBalance({
+      startDate,
+      monthlyRate: vacationMonthlyRate,
+      cap: vacationCap,
+      usedByMonth: vacationUsedByMonth,
+      usedTotal: Number(vacationUsed) || 0,
+      asOf,
+    }),
   )
   // מחלה: 1.5 ימים לחודש מלא (יחסי למשרה חלקית), ועוד החודש
   // החלקי הנוכחי — ימי עבודה בפועל בו / 21⅔ × 1.5, לכל היותר
@@ -270,6 +286,61 @@ export function computeBalances({
     vacationBalance,
     sickBalance,
   }
+}
+
+// סימולציית יתרת חופשה חודש־אחר־חודש, מתאריך ההתחלה עד תאריך
+// היעד. בכל חודש: אם החודש הוא חודש עבודה מלא, היתרה עולה
+// בקצב החודשי עד התקרה; אחר כך מופחתים הימים שנוצלו באותו
+// חודש (רצפה 0). usedByMonth — פילוג הניצול לפי חודש; אם לא
+// נמסר, כל הניצול מיוחס לחודש היעד.
+function simulateVacationBalance({
+  startDate,
+  monthlyRate,
+  cap,
+  usedByMonth,
+  usedTotal,
+  asOf,
+}) {
+  const target = asOf instanceof Date ? asOf : new Date(`${asOf}T12:00:00`)
+  if (Number.isNaN(target.getTime())) return 0
+  const start = startDate ? new Date(`${startDate}T12:00:00`) : null
+  if (start && Number.isNaN(start.getTime())) return 0
+  const rate = Number(monthlyRate) || 0
+  const limit = Number(cap) || 0
+  if (rate <= 0 || limit <= 0) return 0
+  // פילוג הניצול לפי חודש; בלי פילוג — הכול בחודש היעד.
+  const used = {}
+  if (usedByMonth && typeof usedByMonth === 'object') {
+    for (const [key, value] of Object.entries(usedByMonth)) {
+      if (/^\d{4}-\d{2}$/.test(key)) used[key] = Math.max(0, Number(value) || 0)
+    }
+  } else if (usedTotal > 0) {
+    used[`${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}`] = usedTotal
+  }
+  // חודש התחלה: החודש של תאריך ההתחלה (או החודש הנוכחי אם אין).
+  const first = start
+    ? new Date(start.getFullYear(), start.getMonth(), 1)
+    : new Date(target.getFullYear(), target.getMonth(), 1)
+  const last = new Date(target.getFullYear(), target.getMonth(), 1)
+  let balance = 0
+  let prevFullMonths = 0
+  const cursor = new Date(first)
+  while (cursor <= last) {
+    const monthEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0)
+    // בחודש היעד לא צוברים מעבר לתאריך היעד עצמו.
+    const effectiveEnd = monthEnd > target ? target : monthEnd
+    const fullMonthsAtEnd = start ? fullMonthsBetween(startDate, effectiveEnd) : 0
+    if (fullMonthsAtEnd > prevFullMonths) {
+      balance = Math.min(balance + rate, limit)
+      prevFullMonths = fullMonthsAtEnd
+    }
+    const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`
+    if (used[key]) balance = Math.max(0, balance - used[key])
+    // עיגול ביניים — למנוע שגיאות ציפה (למשל 0.6 × 27).
+    balance = Math.round((balance + Number.EPSILON) * 10000) / 10000
+    cursor.setMonth(cursor.getMonth() + 1)
+  }
+  return Math.max(0, balance)
 }
 
 // ותק בתאריך נתון: "X שנים ו-Y חודשים" (או "פחות מחודש").
