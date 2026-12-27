@@ -54,6 +54,21 @@ function formatDateFull(date) {
   return new Intl.DateTimeFormat('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)
 }
 
+// תאריך תחילת עבודה לתצוגה בעברית, יום־ראשון: "1 בספט׳ 2026".
+// בורר התאריכים הנייטיבי מציג חודש־ראשון ("בספט׳ 1 2026") לפי שפת
+// המכשיר/הדפדפן, ואין דרך לשנות את הסדר דרך lang או CSS — לכן
+// התצוגה היא שכבת טקסט מעל input שקוף, והבחירה עצמה נשארת נייטיבית.
+function formatStartDateHebrew(iso) {
+  if (!iso) return ''
+  const date = new Date(`${iso}T12:00:00`)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat('he-IL', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(date)
+}
+
 function isDateClosed(closedDays, key) {
   return (closedDays || []).some((item) => {
     const from = String(item.from || item.date || '')
@@ -2009,6 +2024,12 @@ ${clone.outerHTML}
                       startDate: event.target.value,
                     })}
                   />
+                  <span
+                    className={`date-display${employeeForm.startDate ? '' : ' date-display-empty'}`}
+                    aria-hidden="true"
+                  >
+                    {formatStartDateHebrew(employeeForm.startDate) || 'בחירת תאריך'}
+                  </span>
                 </span>
               </label>
               <div className="employee-paytype">

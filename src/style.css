@@ -3615,6 +3615,7 @@ input[type="month"] {
    כמו שאר השדות. ה־span (ולא div) תקין בתוך label.
    align-items:center ממרכז את ה־input אנכית בעטיפה. */
 .employee-form .date-input-wrap {
+  position: relative;
   display: flex;
   align-items: center;
   width: 100%;
@@ -3640,9 +3641,32 @@ input[type="month"] {
   background: transparent;
   min-height: 44px;
   /* line-height = גובה השדה: מרכוז אנכי של התאריך בתוך ה־input.
-     היישור האופקי נשאר כפי שהיה (מרכז) — לא נוגעים ב־text-align. */
+     היישור האופקי נשאר כפי שהיה (מרכז) — לא נוגעים ב־text-align.
+     color:transparent — הטקסט הנייטיבי (חודש־ראשון) מוסתר;
+     התצוגה היא שכבת .date-display שמעליו. */
   line-height: 44px;
+  color: transparent;
   padding: 0 12px;
+}
+
+/* תצוגת התאריך בעברית, יום־ראשון ("1 בספט׳ 2026"), ממורכזת אנכית
+   ואופקית מעל ה־input השקוף. pointer-events:none — הלחיצה עוברת
+   ל־input הנייטיבי שמתחת ופותחת את בורר התאריכים כרגיל. */
+.employee-form .date-input-wrap .date-display {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font: inherit;
+  color: #173456;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.employee-form .date-input-wrap .date-display-empty {
+  color: #9aa5b1;
 }
 
 /* תיבת יתרות מחושבות בטופס העובדת — תצוגה בלבד. */
