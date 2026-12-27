@@ -3,7 +3,6 @@ import { api } from '../api'
 import BrandHeader from './BrandHeader'
 import { ClockIcon, CalendarXIcon, ShiftsIcon } from './Icons'
 import { useLang, absenceTypeLabel, displayNote, WEEKDAY_SHORT, fmtMonthYear, fmtFullDate, fmtShortDate } from '../i18n'
-import { scrollToTop } from '../utils/scroll'
 
 function isSaturdayKey(key) {
   const parts = String(key || '').split('-').map(Number)
@@ -264,7 +263,6 @@ export default function Home({
       await loadHistory()
       setSelectedDay(null)
       showSavedToast(t('reportSaved'))
-      scrollToTop()
     } catch (requestError) {
       setMarkDayError(
         requestError.message === 'ALREADY_STARTED'
@@ -332,26 +330,43 @@ export default function Home({
   // הסך השמור) — כדי שהסכומים יתאימו.
   const modalDays = useMemo(() => {
     if (!confirmModalMonth) return []
-    const days = []
+    // שורה אחת לכל תאריך: דיווח ידני שנוסף על יום שכבר יש בו דיווח
+    // יוצר רשומה שנייה לאותו תאריך, ולכן מאחדים לפי תאריך — כניסה
+    // מוקדמת ביותר, יציאה מאוחרת ביותר, וסך דקות מצטבר. כך מספר
+    // השורות ברשימה (כל העמודים יחד) תואם תמיד לספירת הימים בסיכום.
+    const byDate = new Map()
     for (const item of history) {
       if (item.source !== 'attendance' || !item.date) continue
       if (String(item.date).slice(0, 7) !== confirmModalMonth) continue
       const direct = minutesFromTime(item.start) != null && minutesFromTime(item.end) != null
         ? minutesFromTime(item.end) - minutesFromTime(item.start)
         : minutesFromTotal(item.total)
-      days.push({
-        date: item.date,
-        start: item.start || '',
-        end: item.end || '',
-        minutes: Number.isFinite(direct) && direct >= 0 ? direct : null,
-        marked: !item.start && !item.end,
-      })
+      const minutes = Number.isFinite(direct) && direct >= 0 ? direct : null
+      const marked = !item.start && !item.end
+      const existing = byDate.get(item.date)
+      if (!existing) {
+        byDate.set(item.date, {
+          date: item.date,
+          start: item.start || '',
+          end: item.end || '',
+          minutes,
+          marked,
+        })
+      } else {
+        if (item.start && (!existing.start || item.start < existing.start)) existing.start = item.start
+        if (item.end && (!existing.end || item.end > existing.end)) existing.end = item.end
+        if (minutes != null) existing.minutes = (existing.minutes ?? 0) + minutes
+        existing.marked = existing.marked && marked
+      }
     }
+    const days = [...byDate.values()]
     days.sort((a, b) => String(a.date).localeCompare(String(b.date)))
     return days
   }, [history, confirmModalMonth])
   // סיכום החודש של פופאפ האישור — מחושב לחודש של הפופאפ עצמו
-  // (ולא לחודש המוצג בלוח), כדי שהמספרים יתאימו לרשימת הימים.
+  // (ולא לחודש המוצג בלוח), מאותו מקור בדיוק כמו רשימת הימים
+  // (modalDays) וההיעדרויות — כדי שהסיכום למעלה, שורת הסה״כ
+  // למטה וספירת השורות ברשימה יציגו את אותם מספרים.
   const modalSummary = useMemo(() => {
     if (!confirmModalMonth) return null
     const [modalYear, modalMonth] = confirmModalMonth.split('-').map(Number)
@@ -360,10 +375,12 @@ export default function Home({
       if (day.minutes != null) totalMinutes += day.minutes
     }
     return {
-      days: new Set(modalDays.map((day) => day.date)).size,
+      // modalDays כבר מאוחד לפי תאריך — מספר השורות = מספר ימי העבודה.
+      days: modalDays.length,
       totalMinutes,
       vacationDays: countAbsenceDays(history, 'חופשה', modalYear, modalMonth - 1),
       sickDays: countAbsenceDays(history, 'מחלה', modalYear, modalMonth - 1),
+      systemPaidDays: countAbsenceDays(history, 'בתשלום על חשבון המערכת', modalYear, modalMonth - 1),
     }
   }, [history, confirmModalMonth, modalDays])
   const selectedRecords = selectedDay ? recordsByDay.get(selectedDay) || [] : []
@@ -397,7 +414,6 @@ export default function Home({
 
   function closeConfirmModal() {
     setConfirmModalMonth(null)
-    scrollToTop()
   }
 
   function openDay(key) {
@@ -451,7 +467,6 @@ export default function Home({
     setEditorError('')
     if (editorReturn === 'home') {
       setSelectedDay(null)
-      scrollToTop()
     }
   }
 
@@ -459,7 +474,6 @@ export default function Home({
     setSelectedDay(null)
     setEditor(null)
     setEditorError('')
-    scrollToTop()
   }
 
 
@@ -484,7 +498,6 @@ export default function Home({
       setEditor(null)
       await loadHistory()
       showSavedToast(t('reportDeleted'))
-      scrollToTop()
     } catch (requestError) {
       setDeleteError(requestError.message === 'HISTORY_RECORD_NOT_FOUND'
         ? t('reportNotFound')
@@ -522,12 +535,12 @@ export default function Home({
           await api('saveAbsence', { session: session.session, employeeId: session.employeeId, ...editor.data })
         }
       }
-      // שמירה סוגרת את כל הפופאפים וחוזרת למסך שמתחת.
+      // שמירה סוגרת את כל הפופאפים וחוזרת למסך שמתחת —
+      // מיקום הגלילה נשמר, לא קופצים לראש.
       setEditor(null)
       setSelectedDay(null)
       await loadHistory()
       showSavedToast(t('reportSaved'))
-      scrollToTop()
     } catch (requestError) {
       setEditorError(
         requestError.message === 'NO_WORK_SATURDAY'
@@ -931,12 +944,30 @@ export default function Home({
                 </button>
               </div>
               <div className="confirm-stats">
-                <div><strong>{modalSummary.days}</strong><small>{t('workDays')}</small></div>
+                <div className="confirm-stat confirm-stat-work">
+                  <span className="confirm-stat-icon" aria-hidden="true">✓</span>
+                  <strong>{modalSummary.days}</strong><small>{t('workDays')}</small>
+                </div>
                 {!isGlobal && (
-                  <div><strong>{formatMinutes(modalSummary.totalMinutes)}</strong><small>{t('workHours')}</small></div>
+                  <div className="confirm-stat confirm-stat-hours">
+                    <span className="confirm-stat-icon" aria-hidden="true">●</span>
+                    <strong>{formatMinutes(modalSummary.totalMinutes)}</strong><small>{t('workHours')}</small>
+                  </div>
                 )}
-                <div><strong>{modalSummary.vacationDays}</strong><small>{t('vacationDays')}</small></div>
-                <div><strong>{modalSummary.sickDays}</strong><small>{t('sickDays')}</small></div>
+                <div className="confirm-stat confirm-stat-vacation">
+                  <span className="confirm-stat-icon" aria-hidden="true">☂</span>
+                  <strong>{modalSummary.vacationDays}</strong><small>{t('vacationDays')}</small>
+                </div>
+                <div className="confirm-stat confirm-stat-sick">
+                  <span className="confirm-stat-icon" aria-hidden="true">✚</span>
+                  <strong>{modalSummary.sickDays}</strong><small>{t('sickDays')}</small>
+                </div>
+                {modalSummary.systemPaidDays > 0 && (
+                  <div className="confirm-stat confirm-stat-system">
+                    <span className="confirm-stat-icon" aria-hidden="true">₪</span>
+                    <strong>{modalSummary.systemPaidDays}</strong><small>{t('systemPaid')}</small>
+                  </div>
+                )}
               </div>
               {modalDays.length > 0 && (
                 <div className="confirm-day-list">
@@ -970,6 +1001,9 @@ export default function Home({
                   <strong>
                     {modalSummary.days} {t('workDays')}
                     {!isGlobal && ` · ${formatMinutes(modalSummary.totalMinutes)} ${t('hours')}`}
+                    {` · ${modalSummary.vacationDays} ${t('vacationDays')}`}
+                    {` · ${modalSummary.sickDays} ${t('sickDays')}`}
+                    {modalSummary.systemPaidDays > 0 && ` · ${modalSummary.systemPaidDays} ${t('systemPaid')}`}
                   </strong>
                 </div>
                 {modalConfirmed ? (

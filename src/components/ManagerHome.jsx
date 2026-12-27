@@ -375,7 +375,9 @@ export default function ManagerHome({ session, onLogout }) {
   }
 
   async function loadBoard() {
-    setLoading(true)
+    // מצב טעינה רק כשאין עדיין נתונים — רענון (למשל מעבר שבוע)
+    // משאיר את התוכן הקיים במקום ולא מאפס את הגלילה.
+    if (!roster.length) setLoading(true)
     try {
       const [rosterResult, shiftsResult, closedResult] = await Promise.all([
         api('getRoster', { session: session.session }),
@@ -397,7 +399,9 @@ export default function ManagerHome({ session, onLogout }) {
   }
 
   async function loadToday() {
-    setLoading(true)
+    // מצב טעינה רק כשאין עדיין נתונים — רענון משאיר את התוכן
+    // הקיים במקום ולא מאפס את הגלילה.
+    if (!overview.length && !overviewDate) setLoading(true)
     try {
       const result = await api('getTodayOverview', { session: session.session })
       setOverview(result.overview || [])
@@ -413,7 +417,9 @@ export default function ManagerHome({ session, onLogout }) {
   }
 
   async function loadPayroll(month) {
-    setLoading(true)
+    // מצב טעינה רק כשאין עדיין נתונים — רענון (למשל מעבר חודש)
+    // משאיר את התוכן הקיים במקום ולא מאפס את הגלילה.
+    if (!payroll) setLoading(true)
     try {
       const [result, employeesResult] = await Promise.all([
         api('getPayroll', { session: session.session, month }),
@@ -429,7 +435,10 @@ export default function ManagerHome({ session, onLogout }) {
   }
 
   async function loadSummary(month) {
-    setLoading(true)
+    // מצב טעינה רק כשאין עדיין נתונים — רענון אחרי פעולה בתוך
+    // המסך (מחיקת סימון, סימון יום, פתיחת נעילה) משאיר את פרטי
+    // העובדת במקום ולא קופץ לראש העמוד.
+    if (!summary) setLoading(true)
     try {
       const [result, confirmationsResult] = await Promise.all([
         api('getEmployeeSummary', { session: session.session, month }),
@@ -536,7 +545,9 @@ export default function ManagerHome({ session, onLogout }) {
   }
 
   async function loadEmployees() {
-    setLoading(true)
+    // מצב טעינה רק כשאין עדיין נתונים — רענון אחרי שמירה/השבתה
+    // משאיר את הרשימה במקום ולא מאפס את הגלילה.
+    if (!employees.length) setLoading(true)
     try {
       const [result, employerResult] = await Promise.all([
         api('getEmployees', { session: session.session }),

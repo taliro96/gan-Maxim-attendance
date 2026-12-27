@@ -3919,6 +3919,59 @@ input[type="month"] {
 
 .confirm-modal .confirm-stats { flex: 0 0 auto; margin-bottom: 12px; }
 
+/* תיבות סיכום בראש פופאפ האישור — כמו תיבות הסיכום החודשי:
+   כל נתון בתיבה משלו, עם אייקון וצבע מהמקרא: ירוק לימי עבודה
+   ולשעות, ורוד לחופשה, כחול למחלה, סגול ל"בתשלום על חשבון
+   המערכת". תיבת המערכת מוצגת רק כשיש ימים כאלה. */
+.confirm-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 8px;
+}
+
+.confirm-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 4px;
+  border-radius: 14px;
+  background: #f7f5f2;
+}
+
+.confirm-stat-icon {
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.confirm-stat strong {
+  color: #26344c;
+  font-size: 20px;
+  line-height: 1.1;
+  direction: ltr;
+}
+
+.confirm-stat small {
+  color: #66625d;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.confirm-stat-work .confirm-stat-icon,
+.confirm-stat-work strong,
+.confirm-stat-hours .confirm-stat-icon,
+.confirm-stat-hours strong { color: #1e815c; }
+
+.confirm-stat-vacation .confirm-stat-icon,
+.confirm-stat-vacation strong { color: #ff617d; }
+
+.confirm-stat-sick .confirm-stat-icon,
+.confirm-stat-sick strong { color: #4198ec; }
+
+.confirm-stat-system .confirm-stat-icon,
+.confirm-stat-system strong { color: #7c5cd6; }
+
 /* כותרת תחתונה קבועה: עימוד + סך + אישור לא נגללים עם הרשימה. */
 .confirm-modal-footer {
   flex: 0 0 auto;
@@ -3968,6 +4021,40 @@ input[type="month"] {
   font-size: 16px;
   font-weight: 800;
 }
+
+/* כפתור אישור ראשי — כמו כפתורי "שמירה" באפליקציה: רקע
+   כחול־כהה מלא, טקסט לבן, רוחב מלא, ריפוד נדיב. */
+.confirm-button {
+  width: 100%;
+  min-height: 52px;
+  padding: 13px;
+  border: 0;
+  border-radius: 16px;
+  background: #173456;
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.confirm-button:disabled { opacity: .6; }
+
+/* מצב "אושר וננעל ✓" אחרי האישור — תג ירוק מעוצב, לא טקסט שטוח. */
+.confirm-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #e2f6ea;
+  color: #1e815c;
+  text-align: center;
+}
+
+.confirm-done strong { font-size: 16px; }
+
+.confirm-done span { font-size: 13px; font-weight: 700; }
 
 /* רשימת ימים בפופאפ האישור — שורה לכל יום, קריאה בטלפון
    (לא טבלה צפופה). הסכומים מאותה נוסחה כמו התלוש. הרשימה
@@ -4021,7 +4108,8 @@ input[type="month"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   padding: 12px;
   border-radius: 12px;
   background: #e2f6ea;
@@ -4029,7 +4117,7 @@ input[type="month"] {
   font-size: 14px;
 }
 
-.confirm-day-total-row strong { font-size: 15px; }
+.confirm-day-total-row strong { font-size: 15px; line-height: 1.5; }
 
 .summary-confirmation {
   margin-bottom: 10px;
