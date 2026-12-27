@@ -962,7 +962,12 @@ function markWorkedOnDate(db, params) {
 
 function saveManual(db, params) {
   const session = findSession(db, params.session)
-  forbidHoursForGlobal(db, session.employeeId)
+  // מנהל יכול להזין דיווח ידני לעובדת אחרת (מפרטי העובדת בסיכום);
+  // עובדת מזינה רק לעצמה.
+  const targetEmployeeId = session.role === 'manager' && params.employeeId
+    ? String(params.employeeId)
+    : session.employeeId
+  forbidHoursForGlobal(db, targetEmployeeId)
   const start = parseTime(params.start)
   const end = parseTime(params.end)
 
@@ -971,13 +976,18 @@ function saveManual(db, params) {
   }
   if (isSaturdayKey(params.date)) throw new Error('NO_WORK_SATURDAY')
   if (isClosedDay(db, params.date)) throw new Error('NO_WORK_CLOSED_DAY')
+  // מנהל לא מזין דיווחים לעתיד (הזרימה שלו מציעה רק ימים שעברו/היום).
+  if (session.role === 'manager' && String(params.date) > todayKey()) {
+    throw new Error('INVALID_MANUAL_DATA')
+  }
   if (end - start < 0) throw new Error('INVALID_TIME_RANGE')
   // חודש שאושר נעול — העובדת לא יכולה להוסיף בו דיווחים.
-  requireMonthUnlocked(db, session, session.employeeId, String(params.date).slice(0, 7))
+  // (למנהל מותר — requireMonthUnlocked מדלג על מנהל.)
+  requireMonthUnlocked(db, session, targetEmployeeId, String(params.date).slice(0, 7))
 
   db.attendance.push({
     id: uid(),
-    employeeId: session.employeeId,
+    employeeId: targetEmployeeId,
     date: String(params.date),
     start: params.start,
     end: params.end,
@@ -986,9 +996,9 @@ function saveManual(db, params) {
     note: String(params.note || ''),
   })
   // דיווח חדש בחודש שאושר מבטל את האישור — צריך לאשר מחדש.
-  clearConfirmation(db, session.employeeId, String(params.date).slice(0, 7))
+  clearConfirmation(db, targetEmployeeId, String(params.date).slice(0, 7))
   logChange(db, {
-    employeeId: session.employeeId,
+    employeeId: targetEmployeeId,
     actorName: actorNameFor(db, session),
     actorRole: session.role,
     kind: 'manual-add',
@@ -1484,6 +1494,8 @@ function saveShift(db, params) {
   }
   if (isSaturdayKey(date)) throw new Error('NO_WORK_SATURDAY')
   if (isClosedDay(db, date)) throw new Error('NO_WORK_CLOSED_DAY')
+  // משמרות שעברו נעולות — המנהל לא יכול לשנות משמרת בעבר.
+  if (date < todayKey()) throw new Error('PAST_SHIFT_LOCKED')
   if (!db.employees.some((item) => item.id === employeeId && item.active)) {
     throw new Error('INVALID_SHIFT_DATA')
   }
@@ -1511,6 +1523,8 @@ function deleteShift(db, params) {
         item.employeeId === String(params.employeeId) && item.date === String(params.date)),
   )
   if (index === -1) throw new Error('SHIFT_NOT_FOUND')
+  // משמרת בעבר נעולה למחיקה.
+  if (shifts[index].date < todayKey()) throw new Error('PAST_SHIFT_LOCKED')
   shifts.splice(index, 1)
   db.shifts = shifts
   saveDb(db)
@@ -1551,6 +1565,7 @@ function copyShifts(db, params) {
     return {
       copied: 0,
       skippedClosed: 0,
+      skippedPast: 0,
       replaced: 0,
       sourceCount: sourceShifts.length,
       existingCount: existingTarget.length,
@@ -1559,15 +1574,23 @@ function copyShifts(db, params) {
   }
   let replaced = 0
   if (overwrite && existingTarget.length > 0) {
-    db.shifts = shifts.filter((item) => !targetKeys.includes(item.date))
-    replaced = existingTarget.length
+    // דריסה מוחקת רק משמרות של היום והעתיד — משמרות בעבר נשארות.
+    const deletable = existingTarget.filter((item) => item.date >= todayKey())
+    db.shifts = shifts.filter((item) => !(targetKeys.includes(item.date) && item.date >= todayKey()))
+    replaced = deletable.length
   }
   let copied = 0
   let skippedClosed = 0
+  let skippedPast = 0
   for (const shift of sourceShifts) {
     const dayIndex = sourceKeys.indexOf(shift.date)
     if (dayIndex === -1) continue
     const targetDate = targetKeys[dayIndex]
+    // אין העתקה אל תאריכים שעברו — כמו ימים סגורים, הם מדולגים.
+    if (targetDate < todayKey()) {
+      skippedPast += 1
+      continue
+    }
     if (isSaturdayKey(targetDate) || isClosedDay(db, targetDate)) {
       skippedClosed += 1
       continue
@@ -1581,6 +1604,7 @@ function copyShifts(db, params) {
   return {
     copied,
     skippedClosed,
+    skippedPast,
     replaced,
     sourceCount: sourceShifts.length,
     existingCount: existingTarget.length,

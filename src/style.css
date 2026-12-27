@@ -2346,6 +2346,11 @@ input[type="month"] {
 .shift-board-cell.kind-morning { background: #e7f2ff; color: #176bc2; }
 .shift-board-cell.kind-afternoon { background: #fff0e4; color: #b25e09; }
 .shift-board-cell.closed { background: #f3f1ee; color: #a8a49e; cursor: default; }
+/* משמרת בעבר — נעולה: אפורה ומושבתת, גם אם יש בה סוג משמרת. */
+.shift-board-cell.past,
+.shift-board-cell.past.kind-full,
+.shift-board-cell.past.kind-morning,
+.shift-board-cell.past.kind-afternoon { background: #f3f1ee; color: #a8a49e; cursor: default; }
 
 .shift-board-legend {
   display: flex;
@@ -4226,10 +4231,12 @@ input[type="month"] {
   font-size: 12px;
 }
 
+/* שלושת הפקדים באותו גובה בדיוק — אותו גובה, padding, גודל גופן
+   ורדיוס; שם עובדת ארוך נחתך עם … ולא מגביה את הבורר. */
 .audit-filter-field select,
 .audit-month-input input[type="month"] {
   width: 100%;
-  min-height: 44px;
+  height: 44px;
   padding: 0 10px;
   border: 1.5px solid #d7dce2;
   border-radius: 12px;
@@ -4237,12 +4244,15 @@ input[type="month"] {
   color: #26344c;
   font: inherit;
   font-size: 14px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .audit-month-input {
   display: flex;
   gap: 8px;
-  align-items: stretch;
+  align-items: center;
 }
 
 .audit-month-input input[type="month"] {
@@ -4260,7 +4270,7 @@ input[type="month"] {
 .audit-clear {
   flex: 0 0 auto;
   width: 44px;
-  min-height: 44px;
+  height: 44px;
   border: 1.5px solid #d7dce2;
   border-radius: 12px;
   background: #fff;

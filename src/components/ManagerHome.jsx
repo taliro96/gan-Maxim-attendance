@@ -305,6 +305,11 @@ export default function ManagerHome({ session, onLogout }) {
   // סימון/מחיקת יום עבודה ידני לעובדת גלובלית מפרטי העובדת בסיכום.
   const [markDaySavingId, setMarkDaySavingId] = useState(null)
   const [deleteMarkSavingId, setDeleteMarkSavingId] = useState(null)
+  // טופס "הוספת דיווח" ידני של המנהל לעובדת שעתית (מפרטי העובדת בסיכום):
+  // { employeeId, employeeName, date, start, end, note } או null.
+  const [manualEntry, setManualEntry] = useState(null)
+  const [manualSaving, setManualSaving] = useState(false)
+  const [manualError, setManualError] = useState('')
   // העובדת שנפתחה לפרטים בסיכום (מזהה או null — null = רשימת תמצית).
   const [selectedSummaryEmployee, setSelectedSummaryEmployee] = useState(null)
   // העובדת שנפתחה לפרטים במשכורות (מזהה או null — null = רשימת תמצית).
@@ -491,19 +496,78 @@ export default function ManagerHome({ session, onLogout }) {
     }
   }
 
-  // מחיקת סימון נוכחות ידני (עובדת גלובלית) מפרטי העובדת בסיכום.
+  // מחיקת דיווח נוכחות מפרטי העובדת בסיכום — סימון (גלובלית) או
+  // דיווח שעות (שעתית). חודש שאושר: למנהל מותר, והאישור מתאפס.
   async function deleteWorkedMark(employeeId, record) {
     if (deleteMarkSavingId) return
-    if (!window.confirm(`למחוק את סימון הנוכחות של ${formatDateLong(record.date)}?`)) return
+    const hasHours = Boolean(record.start || record.end)
+    if (!window.confirm(hasHours
+      ? `למחוק את דיווח השעות של ${formatDateLong(record.date)} (${record.start || '—'}–${record.end || '…'})?`
+      : `למחוק את סימון הנוכחות של ${formatDateLong(record.date)}?`)) return
     setDeleteMarkSavingId(record.id)
     try {
       await api('deleteHistory', { session: session.session, employeeId, recordId: record.id, source: 'attendance' })
       await loadSummary(summaryMonth)
-      showToast('הסימון נמחק ✓')
+      showToast(hasHours ? 'הדיווח נמחק ✓' : 'הסימון נמחק ✓')
     } catch {
-      showToast('לא ניתן למחוק את הסימון', 'error')
+      showToast('לא ניתן למחוק את הדיווח', 'error')
     } finally {
       setDeleteMarkSavingId(null)
+    }
+  }
+
+  // פתיחת טופס "הוספת דיווח" ידני לעובדת שעתית — השעות כבר מלאות
+  // בברירת המחדל של משמרת מלאה (07:30–16:45), המנהל רק מאשר/מתקן.
+  function openManualEntry(employee, dayKey) {
+    setManualError('')
+    setManualEntry({
+      employeeId: employee.employeeId,
+      employeeName: employee.name,
+      date: dayKey,
+      start: '07:30',
+      end: '16:45',
+      note: '',
+    })
+  }
+
+  function closeManualEntry() {
+    setManualEntry(null)
+    setManualError('')
+  }
+
+  // שמירת דיווח ידני של המנהל לעובדת שעתית — סוגרת את הפופאפ
+  // וחוזרת לאותו מקום בגלילה (loadSummary משאיר את התוכן במקום).
+  async function saveManualEntry(event) {
+    event.preventDefault()
+    if (!manualEntry || manualSaving) return
+    setManualSaving(true)
+    setManualError('')
+    try {
+      await api('saveManual', {
+        session: session.session,
+        employeeId: manualEntry.employeeId,
+        date: manualEntry.date,
+        start: manualEntry.start,
+        end: manualEntry.end,
+        note: manualEntry.note,
+      })
+      await loadSummary(summaryMonth)
+      setManualEntry(null)
+      showToast('הדיווח נשמר ✓')
+    } catch (requestError) {
+      setManualError(
+        requestError.message === 'NO_WORK_SATURDAY'
+          ? 'בשבת לא עובדים'
+          : requestError.message === 'NO_WORK_CLOSED_DAY'
+            ? 'היום סגור — לא ניתן להזין דיווח'
+            : requestError.message === 'INVALID_TIME_RANGE'
+              ? 'שעת הסיום לפני שעת ההתחלה'
+              : requestError.message === 'MONTH_LOCKED'
+                ? 'החודש נעול לאישור'
+                : 'לא ניתן לשמור את הדיווח',
+      )
+    } finally {
+      setManualSaving(false)
     }
   }
 
@@ -632,6 +696,11 @@ export default function ManagerHome({ session, onLogout }) {
   }
 
   async function cycleShift(employeeId, key) {
+    // משמרות שעברו נעולות לשינוי — היום עצמו ועתיד ניתנים לעריכה.
+    if (key < dateKey(new Date())) {
+      showToast('משמרות שעברו נעולות לשינוי', 'error')
+      return
+    }
     if (isDateClosed(closedDays, key)) {
       showToast('ביום סגור לא ניתן לשבץ משמרת', 'error')
       return
@@ -687,6 +756,11 @@ export default function ManagerHome({ session, onLogout }) {
       showToast('שבוע היעד הוא אותו שבוע — בחרי שבוע אחר', 'error')
       return
     }
+    // אין העתקה לשבוע שכבר עבר כולו.
+    if (targetDays.every((day) => dateKey(day) < dateKey(new Date()))) {
+      showToast('שבוע היעד כבר עבר — לא ניתן להעתיק אליו משמרות', 'error')
+      return
+    }
     setCopySaving(true)
     try {
       let result = await api('copyShifts', {
@@ -715,9 +789,14 @@ export default function ManagerHome({ session, onLogout }) {
         showToast('לא הועתקו משמרות — כל הימים בשבוע היעד סגורים', 'error')
         return
       }
+      if (result.copied === 0 && result.skippedPast > 0) {
+        showToast('לא הועתקו משמרות — הימים בשבוע היעד כבר עברו', 'error')
+        return
+      }
       const message = [`הועתקו ${result.copied} משמרות לשבוע ${targetTitle} ✓`]
       if (result.replaced > 0) message.push(`הוחלפו ${result.replaced} משמרות קיימות`)
       if (result.skippedClosed > 0) message.push(`${result.skippedClosed} דולגו — ימים סגורים`)
+      if (result.skippedPast > 0) message.push(`${result.skippedPast} דולגו — ימים שעברו`)
       showToast(message.join(' · '))
       setWeekOffset((value) => value + targetOffset)
       setCopyTargetOffset(1)
@@ -1255,6 +1334,9 @@ ${clone.outerHTML}
             <button type="button" onClick={() => setWeekOffset((value) => value + 1)} aria-label="שבוע הבא">›</button>
           </div>
           <p className="manager-hint">לחיצה על משבצת מחליפה משמרת: מלאה ← בוקר ← צהריים ← בלי משמרת</p>
+          {dateKey(weekDays[4]) < dateKey(new Date()) && (
+            <p className="shifts-note">השבוע הזה כבר עבר — צפייה בלבד, לא ניתן לשנות משמרות.</p>
+          )}
 
           <div className="shift-board">
             <div className="shift-board-header">
@@ -1273,6 +1355,21 @@ ${clone.outerHTML}
                   const key = dateKey(day)
                   const shift = shiftFor(employee.id, key)
                   const isClosed = isDateClosed(closedDays, key)
+                  const isPast = key < dateKey(new Date())
+                  if (isPast) {
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`shift-board-cell past ${shift ? `kind-${shift.kind}` : 'kind-none'}`}
+                        disabled
+                        aria-label={`משמרת נעולה ב-${formatDay(day)} — היום כבר עבר`}
+                        title="משמרת שעברה — נעולה לשינוי"
+                      >
+                        {shift ? KIND_LABELS[shift.kind] : '—'}
+                      </button>
+                    )
+                  }
                   if (isClosed) {
                     const closedReason = closedReasonFor(closedDays, key)
                     return (
@@ -1642,16 +1739,14 @@ ${clone.outerHTML}
                             <strong>{record.start || '—'} – {record.end || '…'}</strong>
                           )}
                           <span>{record.total || ''}</span>
-                          {(!record.start && !record.end) && (
-                            <button
-                              type="button"
-                              className="summary-delete-button"
-                              onClick={() => deleteWorkedMark(employee.employeeId, record)}
-                              disabled={deleteMarkSavingId === record.id}
-                            >
-                              מחיקה
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            className="summary-delete-button"
+                            onClick={() => deleteWorkedMark(employee.employeeId, record)}
+                            disabled={deleteMarkSavingId === record.id}
+                          >
+                            מחיקה
+                          </button>
                         </div>
                       ))}
                       {weekAbsences.map((absence) => (
@@ -1660,7 +1755,7 @@ ${clone.outerHTML}
                           <strong>{absence.note || ''}</strong>
                         </div>
                       ))}
-                      {employee.payType === 'monthly' && week && [0, 1, 2, 3, 4].map((offset) => {
+                      {week && [0, 1, 2, 3, 4].map((offset) => {
                         const dayKey = dateKey(addDays(week.sunday, offset))
                         if (dayKey > dateKey(new Date())) return null
                         if (weekRecords.some((record) => record.date === dayKey)) return null
@@ -1673,7 +1768,9 @@ ${clone.outerHTML}
                             <button
                               type="button"
                               className="summary-mark-button"
-                              onClick={() => markWorkedForEmployee(employee.employeeId, dayKey)}
+                              onClick={() => (employee.payType === 'monthly'
+                                ? markWorkedForEmployee(employee.employeeId, dayKey)
+                                : openManualEntry(employee, dayKey))}
                               disabled={markDaySavingId === dayKey}
                             >
                               {markDaySavingId === dayKey ? 'מסמנת…' : '＋ סמן'}
@@ -2454,6 +2551,32 @@ ${clone.outerHTML}
                 הורדת תלוש כקובץ HTML להדפסה
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {manualEntry && (
+        <div className="confirm-modal-backdrop" role="dialog" aria-label="הוספת דיווח">
+          <div className="confirm-modal">
+            <div className="confirm-modal-header">
+              <h2>הוספת דיווח · {manualEntry.employeeName}</h2>
+              <button type="button" className="confirm-modal-close" onClick={closeManualEntry} aria-label="סגירה">×</button>
+            </div>
+            <form className="calendar-editor" onSubmit={saveManualEntry}>
+              <div className="calendar-editor-header">
+                <span>{formatDateLong(manualEntry.date)}</span>
+              </div>
+              <div className="calendar-editor-row">
+                <label>התחלה<input type="time" value={manualEntry.start} onChange={(event) => setManualEntry({ ...manualEntry, start: event.target.value })} required /></label>
+                <label>סיום<input type="time" value={manualEntry.end} onChange={(event) => setManualEntry({ ...manualEntry, end: event.target.value })} required /></label>
+              </div>
+              <label>הערה<textarea value={manualEntry.note} placeholder="הערה (אופציונלי)" onChange={(event) => setManualEntry({ ...manualEntry, note: event.target.value })} /></label>
+              {manualError && <div className="calendar-editor-error">{manualError}</div>}
+              <div className="calendar-editor-actions">
+                <button type="button" onClick={closeManualEntry}>ביטול</button>
+                <button type="submit" disabled={manualSaving}>{manualSaving ? 'שומרת…' : 'שמירה'}</button>
+              </div>
+            </form>
           </div>
         </div>
       )}
