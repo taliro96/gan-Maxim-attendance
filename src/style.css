@@ -1216,7 +1216,8 @@ button:disabled {
 }
 
 .calendar-day.attendance { background: #fcfffd; }
-.calendar-day.vacation { background: #fff4f3; }
+/* יום חופשה — גווני סגול: רקע לבנדר בהיר וסמל ☂ סגול. */
+.calendar-day.vacation { background: #ece6fc; }
 .calendar-day.sick { background: #eef7ff; }
 
 .calendar-day-number {
@@ -1244,10 +1245,9 @@ button:disabled {
   font-weight: 700;
 }
 
-.calendar-day-symbol.vacation { color: #ff617d; }
+.calendar-day-symbol.vacation { color: #8b5cf6; }
 .calendar-day-symbol.sick { color: #4198ec; }
 .calendar-day-symbol.marked { color: #43be83; }
-.calendar-day-symbol.system-paid { color: #7c5cd6; }
 
 .calendar-day.saturday {
   background: #f3f1ee;
@@ -1260,10 +1260,6 @@ button:disabled {
 .calendar-day.closed {
   background: repeating-linear-gradient(45deg, #fdf0d3 0 6px, #f9dfa5 6px 12px);
   color: #8a5a12;
-}
-
-.calendar-day.systemPaid {
-  background: #f3eefe;
 }
 
 .calendar-day-saturday,
@@ -1334,10 +1330,9 @@ button:disabled {
 .legend-dot.attendance { background: #43be83; }
 .legend-dot.none { background: transparent; border: 2px solid #d97706; }
 .legend-symbol { font-size: 17px; line-height: 1; }
-.legend-symbol.vacation { color: #ff617d; }
+.legend-symbol.vacation { color: #8b5cf6; }
 .legend-symbol.sick { color: #4198ec; }
 .legend-symbol.marked { color: #43be83; }
-.legend-symbol.system-paid { color: #7c5cd6; }
 /* דוגמית מלבנית לשבת וליום סגור — תואמת את רקע התא בלוח. */
 .legend-swatch {
   width: 13px;
@@ -3973,13 +3968,10 @@ input[type="month"] {
 .confirm-stat-hours strong { color: #1e815c; }
 
 .confirm-stat-vacation .confirm-stat-icon,
-.confirm-stat-vacation strong { color: #ff617d; }
+.confirm-stat-vacation strong { color: #8b5cf6; }
 
 .confirm-stat-sick .confirm-stat-icon,
 .confirm-stat-sick strong { color: #4198ec; }
-
-.confirm-stat-system .confirm-stat-icon,
-.confirm-stat-system strong { color: #7c5cd6; }
 
 /* כותרת תחתונה קבועה: עימוד + סך + אישור לא נגללים עם הרשימה. */
 .confirm-modal-footer {
@@ -4136,6 +4128,14 @@ input[type="month"] {
 }
 
 .confirm-day-total-row strong span { white-space: nowrap; }
+
+/* כל נתון בשורת הסה״כ בצבע הקטגוריה שלו, כמו בתיבות הסיכום למעלה
+   ובמקרא — על הרקע הירוק הבהיר. הגוונים כהים מעט מהסמלים בלוח,
+   כדי שהטקסט יישאר קריא (ניגודיות טובה). */
+.confirm-day-total-row strong span.confirm-total-work,
+.confirm-day-total-row strong span.confirm-total-hours { color: #1e815c; }
+.confirm-day-total-row strong span.confirm-total-vacation { color: #7c3aed; }
+.confirm-day-total-row strong span.confirm-total-sick { color: #1f6fd0; }
 
 .summary-confirmation {
   margin-bottom: 10px;
