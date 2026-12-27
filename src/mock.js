@@ -28,6 +28,13 @@
 // רשומת שעות של עובדת גלובלית זורקים NOT_GLOBAL_EMPLOYEE.
 // רשומות שעות ישנות של עובדת גלובלית (נתוני דמו) נשארות כפי שהן.
 //
+// צבירת ימי חופשה ומחלה אוטומטית (ראו computeBalances ב-payroll.js):
+// חופשה — ימי חופשה בחודש שהוגדרו לעובדת (ברירת מחדל 1) כפול
+// חודשי עבודה מלאים מאז תאריך התחלה, פחות ימי חופשה שנוצלו.
+// מחלה — 1.5 ימים לחודש עד צבירה כוללת של 90 ימים, פחות ימי
+// מחלה שנוצלו. יתרת פתיחה נשמרת לכל עובדת, ויתרה ידנית ישנה
+// עוברת אליה. היתרות מוצגות מחושבות (בטופס, בסיכום ובתלוש).
+//
 // למעבר ל-API האמיתי: ב-src/api.js לשנות את USE_MOCK ל-false
 // ולעדכן את API_URL לכתובת שרת ה-API. אין צורך לשנות את הקובץ הזה.
 //
@@ -36,7 +43,7 @@
 // לפני הפקת תלוש רשמי. תאריכי תחילת העבודה של עובדות הדמו הם
 // placeholders ויש לעדכן אותם בלשונית "עובדות".
 
-import { buildPayslip, computeDeductions } from './payroll.js'
+import { buildPayslip, computeBalances, computeDeductions } from './payroll.js'
 
 export const MOCK_DB_KEY = 'gan_mock_db_v1'
 
@@ -89,9 +96,58 @@ function employeeDefaults(employee) {
   if (employee.hishtalmutEmployeePct == null) employee.hishtalmutEmployeePct = 2.5
   if (employee.hishtalmutEmployerPct == null) employee.hishtalmutEmployerPct = 7.5
   if (employee.severancePct == null) employee.severancePct = 6
+  // צבירת חופשה/מחלה אוטומטית: יתרת פתיחה + צבירה לפי חודשי
+  // עבודה מלאים − ימים שנוצלו. יתרה ידנית ישנה (vacationBalance /
+  // sickBalance) עוברת ליתרת הפתיחה, כדי ששום נתון לא יאבד.
+  if (employee.vacationAccrualPerMonth == null) employee.vacationAccrualPerMonth = 1
+  if (employee.vacationOpeningBalance == null) {
+    employee.vacationOpeningBalance = employee.vacationBalance ?? 0
+  }
+  if (employee.sickOpeningBalance == null) {
+    employee.sickOpeningBalance = employee.sickBalance ?? 0
+  }
   if (employee.vacationBalance == null) employee.vacationBalance = null
   if (employee.sickBalance == null) employee.sickBalance = null
   return employee
+}
+
+// סך ימי היעדרות מסוג נתון שנוצלו אי פעם (כל ההיעדרויות,
+// כל יום בטווח נספר פעם אחת — גם אם טווחים חופפים).
+function usedDaysByType(db, employeeId, type) {
+  const keys = new Set()
+  for (const absence of db.absences.filter(
+    (item) => item.employeeId === employeeId && item.type === type,
+  )) {
+    for (const key of daysInclusiveKeys(absence.from, absence.to)) keys.add(key)
+  }
+  return keys.size
+}
+
+// יתרות חופשה/מחלה מחושבות לעובדת, נכון לתאריך יעד
+// (תאריך 'YYYY-MM-DD' או אובייקט Date; ברירת מחדל: היום).
+function balancesFor(db, employee, asOf = new Date()) {
+  return computeBalances({
+    startDate: employee.startDate || '',
+    vacationAccrualPerMonth: employee.vacationAccrualPerMonth ?? 1,
+    vacationOpeningBalance: employee.vacationOpeningBalance ?? employee.vacationBalance ?? 0,
+    sickOpeningBalance: employee.sickOpeningBalance ?? employee.sickBalance ?? 0,
+    vacationUsed: usedDaysByType(db, employee.id, 'חופשה'),
+    sickUsed: usedDaysByType(db, employee.id, 'מחלה'),
+    asOf,
+  })
+}
+
+// עובדת עם יתרות מחושבות — לתלוש ולסיכומים (התלוש מציג
+// יתרות נכון לסוף החודש).
+function payslipEmployee(db, employee, month) {
+  const [year, monthNumber] = String(month).split('-').map(Number)
+  const monthEnd = new Date(year, monthNumber, 0)
+  const balances = balancesFor(db, employee, monthEnd)
+  return {
+    ...employee,
+    vacationBalance: balances.vacationBalance,
+    sickBalance: balances.sickBalance,
+  }
 }
 
 export const SHIFT_KINDS = { full: 'מלאה', morning: 'בוקר', afternoon: 'צהריים' }
@@ -1167,7 +1223,7 @@ function getPayroll(db, params) {
     const summary = employees.find((item) => item.employeeId === employee.id)
     const ytd = computeYearToDate(db, employee, month.slice(0, 4), month.slice(5, 7))
     const payslip = buildPayslip({
-      employee,
+      employee: payslipEmployee(db, employee, month),
       employer: db.employer || defaultEmployer(),
       month,
       monthSummary: summary,
@@ -1188,6 +1244,11 @@ function getEmployeeSummary(db, params) {
     .filter((item) => item.active)
     .map((employee) => {
       const summary = computeMonth(db, employee, month)
+      // יתרות מחושבות נכון לסוף החודש המוצג.
+      const [year, monthNumber] = month.split('-').map(Number)
+      const balances = balancesFor(db, employee, new Date(year, monthNumber, 0))
+      summary.vacationBalance = balances.vacationBalance
+      summary.sickBalance = balances.sickBalance
       const attendance = db.attendance
         .filter(
           (item) =>
@@ -1224,7 +1285,16 @@ function getEmployeeSummary(db, params) {
   return { month, employees }
 }
 
-function publicEmployee(employee) {
+function publicEmployee(employee, db = null) {
+  // יתרות מוצגות מחושבות (צבירה אוטומטית), נכון להיום.
+  const balances = db
+    ? balancesFor(db, employee, new Date())
+    : {
+        vacationBalance: employee.vacationBalance ?? null,
+        sickBalance: employee.sickBalance ?? null,
+        vacationUsed: 0,
+        sickUsed: 0,
+      }
   return {
     id: employee.id,
     name: employee.name,
@@ -1243,8 +1313,13 @@ function publicEmployee(employee) {
     hishtalmutEmployeePct: employee.hishtalmutEmployeePct ?? 2.5,
     hishtalmutEmployerPct: employee.hishtalmutEmployerPct ?? 7.5,
     severancePct: employee.severancePct ?? 6,
-    vacationBalance: employee.vacationBalance ?? null,
-    sickBalance: employee.sickBalance ?? null,
+    vacationAccrualPerMonth: employee.vacationAccrualPerMonth ?? 1,
+    vacationOpeningBalance: employee.vacationOpeningBalance ?? employee.vacationBalance ?? 0,
+    sickOpeningBalance: employee.sickOpeningBalance ?? employee.sickBalance ?? 0,
+    vacationBalance: balances.vacationBalance,
+    sickBalance: balances.sickBalance,
+    vacationUsed: balances.vacationUsed ?? 0,
+    sickUsed: balances.sickUsed ?? 0,
   }
 }
 
@@ -1275,20 +1350,30 @@ function readEmployeeExtras(params) {
     if (!Number.isFinite(value) || value < 0 || value > 8.33) throw new Error('INVALID_EMPLOYEE_DATA')
     extras.severancePct = value
   }
-  if (params.vacationBalance !== undefined) {
-    const value = params.vacationBalance === '' || params.vacationBalance == null ? null : Number(params.vacationBalance)
-    extras.vacationBalance = value == null || (Number.isFinite(value) && value >= 0) ? value : null
+  // צבירת חופשה אוטומטית: ימי חופשה בחודש (ברירת מחדל 1).
+  if (params.vacationAccrualPerMonth !== undefined) {
+    const rate = Number(params.vacationAccrualPerMonth)
+    extras.vacationAccrualPerMonth =
+      Number.isFinite(rate) && rate >= 0 && rate <= 5 ? rate : 1
   }
-  if (params.sickBalance !== undefined) {
-    const value = params.sickBalance === '' || params.sickBalance == null ? null : Number(params.sickBalance)
-    extras.sickBalance = value == null || (Number.isFinite(value) && value >= 0) ? value : null
+  // יתרות פתיחה — הבסיס שממנו הצבירה האוטומטית ממשיכה.
+  // (יתרה ידנית ישנה, אם נשלחה, נחשבת כיתרת פתיחה.)
+  if (params.vacationOpeningBalance !== undefined || params.vacationBalance !== undefined) {
+    const raw = params.vacationOpeningBalance !== undefined ? params.vacationOpeningBalance : params.vacationBalance
+    const value = raw === '' || raw == null ? 0 : Number(raw)
+    extras.vacationOpeningBalance = Number.isFinite(value) && value >= 0 ? value : 0
+  }
+  if (params.sickOpeningBalance !== undefined || params.sickBalance !== undefined) {
+    const raw = params.sickOpeningBalance !== undefined ? params.sickOpeningBalance : params.sickBalance
+    const value = raw === '' || raw == null ? 0 : Number(raw)
+    extras.sickOpeningBalance = Number.isFinite(value) && value >= 0 ? value : 0
   }
   return extras
 }
 
 function getEmployees(db, params) {
   requireManager(db, params)
-  return { employees: db.employees.map(publicEmployee) }
+  return { employees: db.employees.map((employee) => publicEmployee(employee, db)) }
 }
 
 function validateEmployeeInput(db, params, existingId = null) {
@@ -1340,7 +1425,7 @@ function addEmployee(db, params) {
   })
   db.employees.push(employee)
   saveDb(db)
-  return { employee: publicEmployee(employee) }
+  return { employee: publicEmployee(employee, db) }
 }
 
 function updateEmployee(db, params) {
@@ -1358,7 +1443,7 @@ function updateEmployee(db, params) {
   if (params.active !== undefined) employee.active = Boolean(params.active)
   Object.assign(employee, readEmployeeExtras(params))
   saveDb(db)
-  return { employee: publicEmployee(employee) }
+  return { employee: publicEmployee(employee, db) }
 }
 
 function deleteEmployee(db, params) {
@@ -1447,7 +1532,7 @@ function getPayslip(db, params) {
   )
   return {
     payslip: buildPayslip({
-      employee,
+      employee: payslipEmployee(db, employee, month),
       employer: db.employer || defaultEmployer(),
       month,
       monthSummary: summary,
@@ -1465,7 +1550,7 @@ function getPayrollFull(db, params) {
       const summary = computeMonth(db, employee, month)
       const ytd = computeYearToDate(db, employee, month.slice(0, 4), month.slice(5, 7))
       return buildPayslip({
-        employee,
+        employee: payslipEmployee(db, employee, month),
         employer: db.employer || defaultEmployer(),
         month,
         monthSummary: summary,

@@ -125,6 +125,70 @@ export function computeEmployer({
   }
 }
 
+// =========================================================
+// צבירת ימי חופשה ומחלה — לפי חוק חופשה שנתית וחוק דמי מחלה.
+// חופשה: נצברת לפי ימי החופשה החודשיים שהוגדרו לעובדת
+// (ברירת מחדל 1 יום בחודש = 12 ימים בשנה, המינימום לשבוע
+// עבודה של 5 ימים). מחלה: 1.5 ימים לחודש, עד צבירה כוללת
+// של 90 ימים לכל היותר.
+// הצבירה היא לפי חודשי עבודה מלאים בלבד: חודש נספר רק אם
+// תאריך היעד חל ביום החודש של תאריך התחלה או אחריו
+// (למשל התחלה ב-15.9 — ב-10.10 עדיין 0 חודשים מלאים,
+// ב-15.10 כבר חודש מלא אחד). ימי חופשה/מחלה שנוצלו מקוזזים
+// מהצבירה; היתרה לעולם לא שלילית.
+// =========================================================
+
+// מספר חודשי עבודה מלאים מתאריך התחלה (ISO) עד תאריך יעד.
+export function fullMonthsBetween(startDate, asOf = new Date()) {
+  if (!startDate) return 0
+  const start = new Date(`${startDate}T12:00:00`)
+  const target = asOf instanceof Date ? asOf : new Date(`${asOf}T12:00:00`)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(target.getTime())) return 0
+  let months =
+    (target.getFullYear() - start.getFullYear()) * 12 +
+    (target.getMonth() - start.getMonth())
+  if (target.getDate() < start.getDate()) months -= 1
+  return Math.max(0, months)
+}
+
+// יתרת חופשה ומחלה מחושבת לעובדת, נכון לתאריך יעד.
+// vacationUsed / sickUsed — סך ימי החופשה/מחלה שנוצלו עד כה
+// (מכל ההיעדרויות שנרשמו, לא רק מהחודש הנוכחי).
+export function computeBalances({
+  startDate = '',
+  vacationAccrualPerMonth = 1,
+  vacationOpeningBalance = 0,
+  sickOpeningBalance = 0,
+  vacationUsed = 0,
+  sickUsed = 0,
+  asOf = new Date(),
+} = {}) {
+  const rate = Number(vacationAccrualPerMonth)
+  const accrualRate = Number.isFinite(rate) && rate >= 0 ? rate : 1
+  const openingVacation = Math.max(0, Number(vacationOpeningBalance) || 0)
+  const openingSick = Math.max(0, Number(sickOpeningBalance) || 0)
+  const fullMonths = fullMonthsBetween(startDate, asOf)
+  const vacationAccrued = round2(fullMonths * accrualRate)
+  const vacationBalance = Math.max(0, round2(openingVacation + vacationAccrued - (Number(vacationUsed) || 0)))
+  // מחלה: צבירה 1.5 ימים לחודש, עד סך צבירה של 90 ימים
+  // (יתרת פתיחה קיימת שמעל 90 לא מופחתת).
+  const sickCap = Math.max(90, openingSick)
+  const sickAccrued = round2(Math.min(openingSick + fullMonths * 1.5, sickCap) - openingSick)
+  const sickBalance = Math.max(0, round2(openingSick + sickAccrued - (Number(sickUsed) || 0)))
+  return {
+    fullMonths,
+    vacationAccrualPerMonth: accrualRate,
+    vacationOpeningBalance: openingVacation,
+    sickOpeningBalance: openingSick,
+    vacationAccrued,
+    sickAccrued,
+    vacationUsed: Number(vacationUsed) || 0,
+    sickUsed: Number(sickUsed) || 0,
+    vacationBalance,
+    sickBalance,
+  }
+}
+
 // ותק בתאריך נתון: "X שנים ו-Y חודשים" (או "פחות מחודש").
 export function seniorityText(startDate, asOf = new Date()) {
   if (!startDate) return '—'
@@ -178,10 +242,9 @@ export function buildPayslip({
     startDate: employee.startDate || '',
     seniority: seniorityText(employee.startDate, monthEnd),
     jobScopePercent: employee.jobScopePercent ?? 100,
-    jobScope:
-      (employee.jobScopePercent ?? 100) >= 100
-        ? 'משרה מלאה'
-        : `משרה חלקית (${employee.jobScopePercent}%)`,
+    // היקף משרה נגזר מסוג השכר — שעתי = חלקית, חודשי קבוע = מלאה.
+    // אין בחירה נפרדת של מלאה/חלקית בטופס העובדת.
+    jobScope: employee.payType === 'monthly' ? 'משרה מלאה' : 'משרה חלקית',
     creditPoints: employee.creditPoints ?? 2.25,
     pensionFund: employee.pensionFund || '',
     hishtalmut: Boolean(employee.hishtalmut),

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as XLSX from 'xlsx'
 import { api } from '../api'
+import { computeBalances } from '../payroll.js'
 import { ArrowBack } from './Icons'
 
 const KIND_LABELS = { full: 'מלאה', morning: 'בוקר', afternoon: 'צהריים' }
@@ -205,6 +206,42 @@ function formatConfirmedDate(iso) {
   return new Intl.DateTimeFormat('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)
 }
 
+// תאריך ISO לתצוגה DD/MM/YYYY (שדה טקסט — כדי שהתאריך ייראה
+// תמיד כך, ולא בפורמט המקומי של הדפדפן/הטלפון).
+function formatDateDMY(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return ''
+  const [year, month, day] = iso.split('-')
+  return `${day}/${month}/${year}`
+}
+
+// פענוח DD/MM/YYYY (מקבל גם נקודות ומקפים) ל-ISO, או null.
+function parseDMY(value) {
+  const match = String(value || '').trim().match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/)
+  if (!match) return null
+  const day = Number(match[1])
+  const month = Number(match[2])
+  const year = Number(match[3])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  const date = new Date(year, month - 1, day)
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null
+  return `${year}-${pad(month)}-${pad(day)}`
+}
+
+// הוספת לוכסנים אוטומטית בזמן הקלדת תאריך (DD/MM/YYYY).
+function autoSlashDate(value) {
+  const digits = String(value || '').replace(/\D/g, '').slice(0, 8)
+  if (digits.length <= 2) return digits
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
+}
+
+// יתרה בימים לתצוגה: בלי אפסים מיותרים (27 ולא 27.00; 40.5).
+function formatBalanceDays(value) {
+  if (value == null || !Number.isFinite(Number(value))) return '—'
+  const rounded = Math.round(Number(value) * 100) / 100
+  return String(rounded)
+}
+
 function emptyEmployeeForm() {
   return {
     id: null,
@@ -216,15 +253,18 @@ function emptyEmployeeForm() {
     monthlySalary: '',
     pin: '',
     startDate: '',
-    jobScopePercent: 100,
+    startDateText: '',
     creditPoints: '2.25',
     pensionFund: '',
     hishtalmut: false,
     hishtalmutEmployeePct: '2.5',
     hishtalmutEmployerPct: '7.5',
     severancePct: '6',
-    vacationBalance: '',
-    sickBalance: '',
+    vacationAccrualPerMonth: '1',
+    vacationOpeningBalance: '',
+    sickOpeningBalance: '',
+    vacationUsed: 0,
+    sickUsed: 0,
   }
 }
 
@@ -662,15 +702,18 @@ export default function ManagerHome({ session, onLogout }) {
       monthlySalary: employee.monthlySalary != null ? String(employee.monthlySalary) : '',
       pin: employee.pin || '',
       startDate: employee.startDate || '',
-      jobScopePercent: employee.jobScopePercent ?? 100,
+      startDateText: formatDateDMY(employee.startDate || ''),
       creditPoints: employee.creditPoints != null ? String(employee.creditPoints) : '2.25',
       pensionFund: employee.pensionFund || '',
       hishtalmut: Boolean(employee.hishtalmut),
       hishtalmutEmployeePct: employee.hishtalmutEmployeePct != null ? String(employee.hishtalmutEmployeePct) : '2.5',
       hishtalmutEmployerPct: employee.hishtalmutEmployerPct != null ? String(employee.hishtalmutEmployerPct) : '7.5',
       severancePct: employee.severancePct != null ? String(employee.severancePct) : '6',
-      vacationBalance: employee.vacationBalance != null ? String(employee.vacationBalance) : '',
-      sickBalance: employee.sickBalance != null ? String(employee.sickBalance) : '',
+      vacationAccrualPerMonth: employee.vacationAccrualPerMonth != null ? String(employee.vacationAccrualPerMonth) : '1',
+      vacationOpeningBalance: employee.vacationOpeningBalance != null ? String(employee.vacationOpeningBalance) : '',
+      sickOpeningBalance: employee.sickOpeningBalance != null ? String(employee.sickOpeningBalance) : '',
+      vacationUsed: employee.vacationUsed || 0,
+      sickUsed: employee.sickUsed || 0,
     })
   }
 
@@ -700,6 +743,13 @@ export default function ManagerHome({ session, onLogout }) {
       setEmployeeFormError('יש למלא סכום שכר תקין')
       return
     }
+    // תאריך תחילת עבודה נכתב כ-DD/MM/YYYY — חייב להיות תאריך תקין.
+    const startDateText = (employeeForm.startDateText || '').trim()
+    const startDate = startDateText ? parseDMY(startDateText) : ''
+    if (startDateText && !startDate) {
+      setEmployeeFormError('תאריך תחילת עבודה לא תקין — יש להזין בפורמט יום/חודש/שנה (למשל 01/09/2024)')
+      return
+    }
 
     setEmployeeFormSaving(true)
     try {
@@ -712,16 +762,16 @@ export default function ManagerHome({ session, onLogout }) {
         payType: employeeForm.payType,
         hourlyRate,
         monthlySalary,
-        startDate: employeeForm.startDate || '',
-        jobScopePercent: Number(employeeForm.jobScopePercent) || 100,
+        startDate,
         creditPoints: Number(employeeForm.creditPoints) || 0,
         pensionFund: employeeForm.pensionFund.trim(),
         hishtalmut: Boolean(employeeForm.hishtalmut),
         hishtalmutEmployeePct: Number(employeeForm.hishtalmutEmployeePct) || 2.5,
         hishtalmutEmployerPct: Number(employeeForm.hishtalmutEmployerPct) || 7.5,
         severancePct: Number(employeeForm.severancePct) || 0,
-        vacationBalance: employeeForm.vacationBalance === '' ? '' : Number(employeeForm.vacationBalance),
-        sickBalance: employeeForm.sickBalance === '' ? '' : Number(employeeForm.sickBalance),
+        vacationAccrualPerMonth: Number(employeeForm.vacationAccrualPerMonth) || 0,
+        vacationOpeningBalance: employeeForm.vacationOpeningBalance === '' ? 0 : Number(employeeForm.vacationOpeningBalance),
+        sickOpeningBalance: employeeForm.sickOpeningBalance === '' ? 0 : Number(employeeForm.sickOpeningBalance),
       }
       if (employeeForm.id) {
         await api('updateEmployee', { ...payload, employeeId: employeeForm.id })
@@ -1401,6 +1451,10 @@ ${clone.outerHTML}
                       <div><span>ימי חופשה</span><strong>{employee.vacationDays}</strong></div>
                       <div><span>ימי מחלה</span><strong>{employee.sickDays}</strong></div>
                     </div>
+                    <div className="summary-balances">
+                      <span>יתרת חופשה (סוף החודש): <strong>{formatBalanceDays(employee.vacationBalance)} ימים</strong></span>
+                      <span>יתרת מחלה (סוף החודש): <strong>{formatBalanceDays(employee.sickBalance)} ימים</strong></span>
+                    </div>
                     <div className={`summary-confirmation ${confirmed ? 'confirmed' : 'pending'}`}>
                       {confirmed
                         ? `אישור שעות: אושר ✓ · ${formatConfirmedDate(confirmation.confirmedAt)}`
@@ -1579,43 +1633,23 @@ ${clone.outerHTML}
               <label>
                 תאריך תחילת עבודה (לתלוש — ותק)
                 <input
-                  type="date"
-                  value={employeeForm.startDate}
-                  onChange={(event) => setEmployeeForm({ ...employeeForm, startDate: event.target.value })}
+                  type="text"
+                  inputMode="numeric"
+                  className="date-input"
+                  dir="ltr"
+                  value={employeeForm.startDateText}
+                  onChange={(event) => {
+                    const text = autoSlashDate(event.target.value)
+                    const parsed = parseDMY(text)
+                    setEmployeeForm({
+                      ...employeeForm,
+                      startDateText: text,
+                      startDate: parsed || (text === '' ? '' : employeeForm.startDate),
+                    })
+                  }}
+                  placeholder="01/09/2024"
                 />
               </label>
-              <div className="employee-paytype">
-                <span>היקף משרה</span>
-                <div className="employee-paytype-buttons">
-                  <button
-                    type="button"
-                    className={Number(employeeForm.jobScopePercent) >= 100 ? 'active' : ''}
-                    onClick={() => setEmployeeForm({ ...employeeForm, jobScopePercent: 100 })}
-                  >
-                    מלאה
-                  </button>
-                  <button
-                    type="button"
-                    className={Number(employeeForm.jobScopePercent) < 100 ? 'active' : ''}
-                    onClick={() => setEmployeeForm({ ...employeeForm, jobScopePercent: 50 })}
-                  >
-                    חלקית
-                  </button>
-                </div>
-              </div>
-              {Number(employeeForm.jobScopePercent) < 100 && (
-                <label>
-                  אחוז משרה (%)
-                  <input
-                    type="number"
-                    min="1"
-                    max="99"
-                    step="1"
-                    value={employeeForm.jobScopePercent}
-                    onChange={(event) => setEmployeeForm({ ...employeeForm, jobScopePercent: event.target.value })}
-                  />
-                </label>
-              )}
               <div className="employee-paytype">
                 <span>סוג שכר</span>
                 <div className="employee-paytype-buttons">
@@ -1663,7 +1697,6 @@ ${clone.outerHTML}
               </section>
               <section className="employee-form-section">
                 <h4>תלוש</h4>
-              <div className="employee-form-row">
               <label>
                 נקודות זיכוי (מס הכנסה)
                 <input
@@ -1676,7 +1709,7 @@ ${clone.outerHTML}
                 />
               </label>
               <label>
-                אחוז פיצויים של המעסיק (%)
+                אחוז פיצויים (%)
                 <input
                   type="number"
                   min="0"
@@ -1686,7 +1719,6 @@ ${clone.outerHTML}
                   onChange={(event) => setEmployeeForm({ ...employeeForm, severancePct: event.target.value })}
                 />
               </label>
-              </div>
               <label>
                 שם קופת הפנסיה (אופציונלי — מופיע בתלוש)
                 <input
@@ -1742,30 +1774,71 @@ ${clone.outerHTML}
                 </>
               )}
 
+              <label>
+                ימי חופשה בחודש (צבירה אוטומטית)
+                <input
+                  type="number"
+                  min="0"
+                  max="5"
+                  step="0.5"
+                  value={employeeForm.vacationAccrualPerMonth}
+                  onChange={(event) => setEmployeeForm({ ...employeeForm, vacationAccrualPerMonth: event.target.value })}
+                />
+              </label>
               <div className="employee-form-row">
                 <label>
-                  יתרת חופשה (ימים)
+                  יתרת פתיחה — חופשה (ימים)
                   <input
                     type="number"
                     min="0"
                     step="0.5"
-                    value={employeeForm.vacationBalance}
-                    onChange={(event) => setEmployeeForm({ ...employeeForm, vacationBalance: event.target.value })}
-                    placeholder="—"
+                    value={employeeForm.vacationOpeningBalance}
+                    onChange={(event) => setEmployeeForm({ ...employeeForm, vacationOpeningBalance: event.target.value })}
+                    placeholder="0"
                   />
                 </label>
                 <label>
-                  יתרת מחלה (ימים)
+                  יתרת פתיחה — מחלה (ימים)
                   <input
                     type="number"
                     min="0"
                     step="0.5"
-                    value={employeeForm.sickBalance}
-                    onChange={(event) => setEmployeeForm({ ...employeeForm, sickBalance: event.target.value })}
-                    placeholder="—"
+                    value={employeeForm.sickOpeningBalance}
+                    onChange={(event) => setEmployeeForm({ ...employeeForm, sickOpeningBalance: event.target.value })}
+                    placeholder="0"
                   />
                 </label>
               </div>
+              {(() => {
+                // יתרות מחושבות — תצוגה בלבד, לפי הנתונים שבטופס.
+                // נצבר לפי חודשי עבודה מלאים מאז תאריך התחלה;
+                // מחלה 1.5 ימים לחודש עד 90 ימים. מתעדכן לאחר השמירה
+                // אם משנים את תאריך ההתחלה או את הצבירה החודשית.
+                const preview = computeBalances({
+                  startDate: parseDMY(employeeForm.startDateText) || '',
+                  vacationAccrualPerMonth: Number(employeeForm.vacationAccrualPerMonth) || 0,
+                  vacationOpeningBalance: Number(employeeForm.vacationOpeningBalance) || 0,
+                  sickOpeningBalance: Number(employeeForm.sickOpeningBalance) || 0,
+                  vacationUsed: employeeForm.vacationUsed || 0,
+                  sickUsed: employeeForm.sickUsed || 0,
+                  asOf: new Date(),
+                })
+                return (
+                  <div className="employee-balance-box">
+                    <span>יתרה מחושבת (צבירה אוטומטית):</span>
+                    <strong>
+                      חופשה {formatBalanceDays(preview.vacationBalance)} ימים
+                      {' · '}
+                      מחלה {formatBalanceDays(preview.sickBalance)} ימים
+                    </strong>
+                    <small>
+                      חופשה: נצברו {formatBalanceDays(preview.vacationAccrued)} · נוצלו {formatBalanceDays(preview.vacationUsed)}
+                      {' · '}
+                      מחלה: נצברו {formatBalanceDays(preview.sickAccrued)} · נוצלו {formatBalanceDays(preview.sickUsed)}
+                    </small>
+                  </div>
+                )
+              })()}
               </section>
               <section className="employee-form-section">
                 <h4>כניסה לאפליקציה</h4>
@@ -1904,9 +1977,6 @@ ${clone.outerHTML}
                         }}
                       >
                         קוד: {shownPins[employee.id] ? employee.pin : '••••'}
-                      </button>
-                      <button type="button" className="employee-edit-button" onClick={() => openEditEmployee(employee)}>
-                        עריכה
                       </button>
                     </div>
                   </article>
