@@ -1179,8 +1179,10 @@ button:disabled {
 }
 
 .calendar-day.attendance { background: #fcfffd; }
-/* יום חופשה — צהוב כמו הלוגו (השמש/הבית): רקע צהוב בהיר וסמל 🏖️. */
-.calendar-day.vacation { background: #fde68a; }
+/* יום חופשה — צהוב כמו הלוגו (השמש/הבית): רקע צהוב דהוי וסמל 🏖️.
+   התא בלוח דהוי יותר (#fef9c3) מהצהוב החזק של הסיכומים (#fde68a),
+   אבל עדיין נבדל בבירור מרקע לבן ומשבת האפורה. */
+.calendar-day.vacation { background: #fef9c3; }
 .calendar-day.sick { background: #eef7ff; }
 
 .calendar-day-number {
@@ -1294,7 +1296,8 @@ button:disabled {
 .legend-dot.attendance { background: #43be83; }
 .legend-dot.none { background: transparent; border: 2px solid #d97706; }
 .legend-symbol { font-size: 17px; line-height: 1; }
-.legend-symbol.vacation { color: #92400e; background: #fde68a; border-radius: 5px; padding: 2px 4px; }
+/* מקרא חופשה — רק האייקון 🏖️ והטקסט, בלי רקע צבעוני מאחורי האייקון. */
+.legend-symbol.vacation { color: #92400e; }
 .legend-symbol.sick { color: #4198ec; }
 .legend-symbol.marked { color: #43be83; }
 /* דוגמית מלבנית לשבת וליום סגור — תואמת את רקע התא בלוח. */
