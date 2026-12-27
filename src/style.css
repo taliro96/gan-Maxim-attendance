@@ -1254,10 +1254,12 @@ button:disabled {
   color: #a8a49e;
 }
 
-/* יום סגור — גוון כחול בהיר, שונה מהאפור של שבת. */
+/* יום סגור — ענבר חם עם פסים אלכסוניים: שונה לגמרי מהכחול של מחלה,
+   מהאפור של שבת, וגם מהטבעת הכתומה החלולה של "ללא דיווח" (כאן כל
+   התא מלא בפסים, לא רק טבעת). */
 .calendar-day.closed {
-  background: #e8f1fb;
-  color: #3f6fa8;
+  background: repeating-linear-gradient(45deg, #fdf0d3 0 6px, #f9dfa5 6px 12px);
+  color: #8a5a12;
 }
 
 .calendar-day.systemPaid {
@@ -1284,7 +1286,7 @@ button:disabled {
   color: #a8a49e;
 }
 
-.calendar-day-closed { color: #3f6fa8; }
+.calendar-day-closed { color: #8a5a12; }
 
 .saturday-note {
   margin: -6px 0 14px;
@@ -1343,7 +1345,10 @@ button:disabled {
   border-radius: 4px;
 }
 .legend-swatch.saturday { background: #d8d4ce; }
-.legend-swatch.closed { background: #bfd9f2; }
+.legend-swatch.closed {
+  background: repeating-linear-gradient(45deg, #fdf0d3 0 3px, #f9dfa5 3px 6px);
+  border: 1px solid #e0aa3e;
+}
 
 .calendar-loading {
   margin-top: 10px;
@@ -3919,43 +3924,47 @@ input[type="month"] {
 
 .confirm-modal .confirm-stats { flex: 0 0 auto; margin-bottom: 12px; }
 
-/* תיבות סיכום בראש פופאפ האישור — כמו תיבות הסיכום החודשי:
-   כל נתון בתיבה משלו, עם אייקון וצבע מהמקרא: ירוק לימי עבודה
-   ולשעות, ורוד לחופשה, כחול למחלה, סגול ל"בתשלום על חשבון
-   המערכת". תיבת המערכת מוצגת רק כשיש ימים כאלה. */
+/* תיבות סיכום בראש פופאפ האישור — כמו תיבות הסיכום החודשי, אבל
+   קטנות וצפופות כדי שכולן ייכנסו בשורה אחת: 3 לגלובלית, 4 לשעתית,
+   5 כשיש גם ימי מערכת. flex עם min-width:0 מאפשר לכל תיבה
+   להתכווץ; התווית מותרת להישבר בין מילים, והתווית של ימי המערכת
+   מקוצרת ("ימי מערכת"). תיבת המערכת מוצגת רק כשיש ימים כאלה. */
 .confirm-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
-  gap: 8px;
+  display: flex;
+  gap: 6px;
 }
 
 .confirm-stat {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 10px 4px;
-  border-radius: 14px;
+  gap: 1px;
+  padding: 8px 2px;
+  border-radius: 10px;
   background: #f7f5f2;
 }
 
 .confirm-stat-icon {
-  font-size: 16px;
+  font-size: 13px;
   line-height: 1.2;
 }
 
 .confirm-stat strong {
   color: #26344c;
-  font-size: 20px;
+  font-size: 15px;
   line-height: 1.1;
   direction: ltr;
+  white-space: nowrap;
 }
 
 .confirm-stat small {
   color: #66625d;
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 700;
-  white-space: nowrap;
+  text-align: center;
+  line-height: 1.25;
 }
 
 .confirm-stat-work .confirm-stat-icon,
@@ -4117,7 +4126,16 @@ input[type="month"] {
   font-size: 14px;
 }
 
-.confirm-day-total-row strong { font-size: 15px; line-height: 1.5; }
+.confirm-day-total-row strong {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 12px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.confirm-day-total-row strong span { white-space: nowrap; }
 
 .summary-confirmation {
   margin-bottom: 10px;
