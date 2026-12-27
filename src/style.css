@@ -3598,9 +3598,12 @@ input[type="month"] {
 }
 
 /* שדה התאריך הפנימי של WebKit — בלי זה הרוחב המינימלי שלו
-   יכול להרחיב את ה־input מעבר לטופס. */
+   יכול להרחיב את ה־input מעבר לטופס. ה־line-height שווה לגובה
+   השדה (44px) כדי שהתאריך יהיה ממורכז גם אנכית — ב־iOS השדה
+   הנייטיבי מציג את הטקסט בחלק העליון כשה־line-height קטן מהגובה. */
 .employee-form input.date-input::-webkit-datetime-edit {
   min-width: 0;
+  line-height: 44px;
 }
 
 /* עטיפת בורר התאריך — היא התיבה הנראית לעין, בדיוק ברוחב של שאר
@@ -3609,9 +3612,11 @@ input[type="month"] {
    הרדיוס והרקע יושבים על העטיפה, וה־input שבתוכה חסר גבול/רקע
    ומתמלא ב־flex (flex-basis 0 + min-width 0) — גם אם הוא עצמו
    רחב יותר בפנים, העטיפה חותכת אותו והתיבה הנראית מיושרת בדיוק
-   כמו שאר השדות. ה־span (ולא div) תקין בתוך label. */
+   כמו שאר השדות. ה־span (ולא div) תקין בתוך label.
+   align-items:center ממרכז את ה־input אנכית בעטיפה. */
 .employee-form .date-input-wrap {
   display: flex;
+  align-items: center;
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -3634,6 +3639,9 @@ input[type="month"] {
   border-radius: 0;
   background: transparent;
   min-height: 44px;
+  /* line-height = גובה השדה: מרכוז אנכי של התאריך בתוך ה־input.
+     היישור האופקי נשאר כפי שהיה (מרכז) — לא נוגעים ב־text-align. */
+  line-height: 44px;
   padding: 0 12px;
 }
 
