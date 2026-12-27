@@ -104,7 +104,14 @@ function getStatusForDay(records) {
   if (!records?.length) return 'none'
   if (records.some(item => item.source === 'absence' && item.absenceType === 'מחלה')) return 'sick'
   if (records.some(item => item.source === 'absence')) return 'vacation'
-  return 'attendance'
+  // רשומת נוכחות עם שעות — אחרת זה סימון נוכחות של עובדת גלובלית.
+  if (records.some(item => item.source === 'attendance' && (item.start || item.end))) return 'attendance'
+  return 'marked'
+}
+
+// רשומת סימון נוכחות (עובדת גלובלית): נוכחות בלי שעות.
+function isMarkedRecord(item) {
+  return item?.source === 'attendance' && !item.start && !item.end
 }
 
 function countAbsenceDays(items, type, year, monthIndex) {
@@ -139,6 +146,8 @@ export default function Home({
   onCloseError,
   onStart,
   onEnd,
+  onMarkWorked,
+  onUnmarkWorked,
   onMenu,
   onShifts,
 }) {
@@ -164,6 +173,8 @@ export default function Home({
   const [confirmations, setConfirmations] = useState([])
   const [confirmSaving, setConfirmSaving] = useState(false)
   const [confirmError, setConfirmError] = useState('')
+  // סימון נוכחות של עובדת גלובלית (בלי שעות).
+  const [markSaving, setMarkSaving] = useState(false)
 
   async function loadHistory() {
     if (!session?.session) return
@@ -220,7 +231,20 @@ export default function Home({
 
   useEffect(() => { loadHistory() }, [session?.session, session?.employeeId])
   useEffect(() => { if (successMessage) loadHistory() }, [successMessage])
-  useEffect(() => { if (status?.start || status?.end) loadHistory() }, [status?.start, status?.end])
+  useEffect(() => { if (status?.start || status?.end || status?.marked) loadHistory() }, [status?.start, status?.end, status?.marked])
+
+  // סימון / ביטול סימון נוכחות של היום (עובדת גלובלית בלבד).
+  async function toggleMark() {
+    if (markSaving) return
+    setMarkSaving(true)
+    try {
+      if (status?.marked) await onUnmarkWorked?.()
+      else await onMarkWorked?.()
+      await loadHistory()
+    } finally {
+      setMarkSaving(false)
+    }
+  }
 
   async function loadClosedDays() {
     if (!session?.session) return
@@ -267,6 +291,9 @@ export default function Home({
   const sickDays = useMemo(() => countAbsenceDays(history, 'מחלה', year, monthIndex), [history, year, monthIndex])
   const selectedRecords = selectedDay ? recordsByDay.get(selectedDay) || [] : []
   const working = Boolean(status?.start && !status?.end)
+  // עובדת גלובלית (שכר חודשי קבוע) לא מזינה שעות — רק מסמנת נוכחות.
+  const isGlobal = status?.payType === 'monthly'
+  const markedToday = Boolean(status?.marked)
   const todayIsSaturday = now.getDay() === 6
   const selectedIsSaturday = selectedDay ? isSaturdayKey(selectedDay) : false
   // החודש המוצג מול החודש הנוכחי: חודש "סגור" הוא כל חודש שקדם לנוכחי.
@@ -407,7 +434,9 @@ export default function Home({
           ? t('noWorkSaturdaySave')
           : requestError.message === 'NO_WORK_CLOSED_DAY'
             ? t('closedDaySave')
-            : requestError.message || t('cannotSaveReport'),
+            : requestError.message === 'NOT_GLOBAL_EMPLOYEE'
+              ? t('globalNoHours')
+              : requestError.message || t('cannotSaveReport'),
       )
     } finally {
       setEditorSaving(false)
@@ -425,7 +454,33 @@ export default function Home({
         </div>
 
         <section className={`work-card ${working ? 'is-working' : ''}`}>
-          {!working ? (
+          {isGlobal ? (
+            markedToday ? (
+              <div className="active-work-row">
+                <div className="active-work-info marked-today-info">
+                  <span>{t('markedToday')}</span>
+                </div>
+                <button
+                  type="button"
+                  className="unmark-button"
+                  onClick={toggleMark}
+                  disabled={loading || statusLoading || markSaving}
+                >
+                  {markSaving ? t('unmarking') : t('unmarkWorked')}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="start-work-button"
+                onClick={toggleMark}
+                disabled={loading || statusLoading || markSaving || todayIsSaturday || todayIsClosed}
+              >
+                <span className="play-icon" aria-hidden="true">✓</span>
+                {markSaving ? t('marking') : t('markWorkedButton')}
+              </button>
+            )
+          ) : !working ? (
             <button
               type="button"
               className="start-work-button"
@@ -455,19 +510,21 @@ export default function Home({
         </section>
 
         {todayIsSaturday && (
-          <div className="saturday-note">{t('saturdayClosedNote')}</div>
+          <div className="saturday-note">{isGlobal ? t('saturdayClosedNoteGlobal') : t('saturdayClosedNote')}</div>
         )}
 
         {todayIsClosed && !todayIsSaturday && (
-          <div className="saturday-note">{t('closedDayNote')}{closedDaysMap.get(todayKey) ? ` — ${closedDaysMap.get(todayKey)}` : ''}</div>
+          <div className="saturday-note">{isGlobal ? t('closedDayNoteGlobal') : t('closedDayNote')}{closedDaysMap.get(todayKey) ? ` — ${closedDaysMap.get(todayKey)}` : ''}</div>
         )}
 
-        <div className="home-action-cards">
-          <button type="button" className="home-action-card manual" onClick={openNewManualToday}>
-            <ClockIcon />
-            <strong>{t('enterHours')}</strong>
-            <span className="home-action-plus" aria-hidden="true">+</span>
-          </button>
+        <div className={`home-action-cards ${isGlobal ? 'single' : ''}`}>
+          {!isGlobal && (
+            <button type="button" className="home-action-card manual" onClick={openNewManualToday}>
+              <ClockIcon />
+              <strong>{t('enterHours')}</strong>
+              <span className="home-action-plus" aria-hidden="true">+</span>
+            </button>
+          )}
           <button type="button" className="home-action-card absence" onClick={openNewAbsenceToday}>
             <CalendarXIcon />
             <strong>{t('enterAbsence')}</strong>
@@ -481,7 +538,9 @@ export default function Home({
             className="confirm-banner"
             onClick={() => jumpToMonth(latestPending.month)}
           >
-            <span>✓ {t('confirmMonthBanner', { month: fmtMonthYear(new Date(Number(latestPending.month.slice(0, 4)), Number(latestPending.month.slice(5, 7)) - 1, 1), lang) })}</span>
+            <span>✓ {isGlobal
+              ? t('confirmDaysBanner', { month: fmtMonthYear(new Date(Number(latestPending.month.slice(0, 4)), Number(latestPending.month.slice(5, 7)) - 1, 1), lang) })
+              : t('confirmMonthBanner', { month: fmtMonthYear(new Date(Number(latestPending.month.slice(0, 4)), Number(latestPending.month.slice(5, 7)) - 1, 1), lang) })}</span>
             <strong>{t('viewAndConfirm')} ›</strong>
           </button>
         )}
@@ -504,7 +563,7 @@ export default function Home({
               <small>{t('workDays')}</small>
             </div>
             <div className="monthly-summary-stat">
-              <strong>{formatMinutes(monthAttendance.totalMinutes)}</strong>
+              <strong>{isGlobal ? '—' : formatMinutes(monthAttendance.totalMinutes)}</strong>
               <small>{t('workHours')}</small>
             </div>
             <div className="monthly-summary-stat">
@@ -519,22 +578,24 @@ export default function Home({
         </section>
 
         {displayedMonthKey < currentMonthKey && displayedConfirmation && (
-          <section className="confirm-card" aria-label={t('confirmMonthTitle')}>
-            <h2>{t('confirmMonthTitle')} · {fmtMonthYear(monthDate, lang)}</h2>
+          <section className="confirm-card" aria-label={isGlobal ? t('confirmDaysTitle') : t('confirmMonthTitle')}>
+            <h2>{isGlobal ? t('confirmDaysTitle') : t('confirmMonthTitle')} · {fmtMonthYear(monthDate, lang)}</h2>
             <div className="confirm-stats">
               <div><strong>{monthAttendance.days}</strong><small>{t('workDays')}</small></div>
-              <div><strong>{formatMinutes(monthAttendance.totalMinutes)}</strong><small>{t('workHours')}</small></div>
+              {!isGlobal && (
+                <div><strong>{formatMinutes(monthAttendance.totalMinutes)}</strong><small>{t('workHours')}</small></div>
+              )}
               <div><strong>{vacationDays}</strong><small>{t('vacationDays')}</small></div>
               <div><strong>{sickDays}</strong><small>{t('sickDays')}</small></div>
             </div>
             {displayedConfirmation.status === 'confirmed' ? (
               <div className="confirm-done">
-                <strong>{t('hoursConfirmedTitle')}</strong>
+                <strong>{isGlobal ? t('daysConfirmedTitle') : t('hoursConfirmedTitle')}</strong>
                 <span>{t('confirmedOn', { date: fmtShortDate(String(displayedConfirmation.confirmedAt || '').slice(0, 10), lang) })}</span>
               </div>
             ) : (
               <>
-                <p>{t('confirmMonthReview')}</p>
+                <p>{isGlobal ? t('confirmDaysReview') : t('confirmMonthReview')}</p>
                 {confirmError && <div className="calendar-editor-error">{confirmError}</div>}
                 <button
                   type="button"
@@ -542,7 +603,7 @@ export default function Home({
                   onClick={() => confirmDisplayedMonth(displayedMonthKey)}
                   disabled={confirmSaving}
                 >
-                  {confirmSaving ? t('confirmingHours') : t('confirmHoursButton')}
+                  {confirmSaving ? t('confirmingHours') : (isGlobal ? t('confirmDaysButton') : t('confirmHoursButton'))}
                 </button>
               </>
             )}
@@ -586,6 +647,7 @@ export default function Home({
                     </span>
                   )}
                   {!isSaturday && !isClosed && kind === 'attendance' && <span className="calendar-day-dot attendance" />}
+                  {!isSaturday && !isClosed && kind === 'marked' && <span className="calendar-day-symbol marked">✓</span>}
                   {!isSaturday && !isClosed && kind === 'none' && !cell.outside && <span className="calendar-day-dot none" />}
                   {!isSaturday && !isClosed && kind === 'vacation' && <span className="calendar-day-symbol vacation">☂</span>}
                   {!isSaturday && !isClosed && kind === 'sick' && <span className="calendar-day-symbol sick">✚</span>}
@@ -596,6 +658,7 @@ export default function Home({
 
           <div className="calendar-legend">
             <span><i className="legend-dot attendance" /> {t('legendAttendance')}</span>
+            <span><i className="legend-symbol marked">✓</i> {t('legendMarked')}</span>
             <span><i className="legend-symbol vacation">☂</i> {t('legendVacation')}</span>
             <span><i className="legend-symbol sick">✚</i> {t('legendSick')}</span>
             <span><i className="legend-dot none" /> {t('legendNoReport')}</span>
@@ -658,14 +721,25 @@ export default function Home({
                       </>
                     ) : (
                       <>
-                        <div className="detail-title"><ClockIcon className="detail-clock" /><strong>{t('workHours')}</strong></div>
-                        <div className="detail-row"><span>{t('startTime')}</span><strong>{item.start || '—'}</strong></div>
-                        <div className="detail-row"><span>{t('endTime')}</span><strong>{item.end || '—'}</strong></div>
-                        <div className="detail-row"><span>{t('total')}</span><strong>{item.total || '—'}</strong></div>
+                        {isMarkedRecord(item) ? (
+                          <div className="detail-title"><span aria-hidden="true">✓</span><strong>{t('markedWorkLabel')}</strong></div>
+                        ) : (
+                          <>
+                            <div className="detail-title"><ClockIcon className="detail-clock" /><strong>{t('workHours')}</strong></div>
+                            <div className="detail-row"><span>{t('startTime')}</span><strong>{item.start || '—'}</strong></div>
+                            <div className="detail-row"><span>{t('endTime')}</span><strong>{item.end || '—'}</strong></div>
+                            <div className="detail-row"><span>{t('total')}</span><strong>{item.total || '—'}</strong></div>
+                          </>
+                        )}
                         {item.note && <div className="detail-note">{displayNote(item.note, t)}</div>}
                       </>
                     )}
-                    <div className="calendar-detail-actions"><button type="button" className="calendar-edit-button" onClick={() => openEdit(item)}>{t('edit')}</button><button type="button" className="calendar-delete-button" onClick={() => requestDelete(item)}>{t('delete')}</button></div>
+                    <div className="calendar-detail-actions">
+                      {!(isGlobal && item.source === 'attendance') && !isMarkedRecord(item) && (
+                        <button type="button" className="calendar-edit-button" onClick={() => openEdit(item)}>{t('edit')}</button>
+                      )}
+                      <button type="button" className="calendar-delete-button" onClick={() => requestDelete(item)}>{t('delete')}</button>
+                    </div>
                   </article>
                 ))}
 
@@ -682,7 +756,9 @@ export default function Home({
                   </div>
                 )}
                 <div className="calendar-add-actions">
-                  <button type="button" className="calendar-add-button hours" onClick={openNewManual} disabled={selectedIsSaturday || selectedIsClosed}>{t('addHours')}</button>
+                  {!isGlobal && (
+                    <button type="button" className="calendar-add-button hours" onClick={openNewManual} disabled={selectedIsSaturday || selectedIsClosed}>{t('addHours')}</button>
+                  )}
                   <button type="button" className="calendar-add-button absence" onClick={openNewAbsence}>{t('addAbsence')}</button>
                 </div>
               </>

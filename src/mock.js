@@ -22,6 +22,12 @@
 // זורקים NO_WORK_CLOSED_DAY. היעדרות עדיין מותרת.
 // יום סגור יכול להיות יום בודד או טווח תאריכים ({ from, to }).
 //
+// עובדת גלובלית (שכר חודשי קבוע) לא מזינה שעות: היא מסמנת נוכחות
+// בלחיצה אחת (markWorked) — רשומת נוכחות בלי שעות (start/end ריקים).
+// ביטול הסימון הוא unmarkWorked. startWork / saveManual / עריכת
+// רשומת שעות של עובדת גלובלית זורקים NOT_GLOBAL_EMPLOYEE.
+// רשומות שעות ישנות של עובדת גלובלית (נתוני דמו) נשארות כפי שהן.
+//
 // למעבר ל-API האמיתי: ב-src/api.js לשנות את USE_MOCK ל-false
 // ולעדכן את API_URL לכתובת שרת ה-API. אין צורך לשנות את הקובץ הזה.
 //
@@ -422,12 +428,31 @@ function getTodayStatus(db, employeeId) {
   const record = db.attendance.find(
     (item) => item.employeeId === employeeId && item.date === today,
   )
-  if (!record) return { start: '', end: '', total: '' }
+  const employee = (db.employees || []).find((item) => item.id === employeeId)
+  // רשומת "סימון נוכחות" של עובדת גלובלית: קיימת רשומה בלי שעות.
+  const marked = Boolean(record && !record.start && !record.end)
+  if (!record) return { start: '', end: '', total: '', marked: false, payType: employee?.payType || 'hourly' }
   return {
     start: record.start || '',
     end: record.end || '',
     total: record.total || '',
+    marked,
+    payType: employee?.payType || 'hourly',
   }
+}
+
+// עובדת גלובלית (שכר חודשי קבוע) בלבד — לסימון נוכחות.
+function requireGlobalEmployee(db, employeeId) {
+  const employee = (db.employees || []).find((item) => item.id === employeeId)
+  if (!employee || employee.payType !== 'monthly') throw new Error('NOT_GLOBAL_EMPLOYEE')
+  return employee
+}
+
+// עובדת גלובלית לא מזינה שעות — כניסה/יציאה עם שעות, הזנה ידנית
+// ועריכת רשומת שעות חסומות לה.
+function forbidHoursForGlobal(db, employeeId) {
+  const employee = (db.employees || []).find((item) => item.id === employeeId)
+  if (employee && employee.payType === 'monthly') throw new Error('NOT_GLOBAL_EMPLOYEE')
 }
 
 function toHistoryItem(record) {
@@ -495,12 +520,14 @@ function login(db, params) {
     role: 'staff',
     language: employee.language || 'he',
     phone: employee.phone || '',
+    payType: employee.payType || 'hourly',
     status: getTodayStatus(db, employee.id),
   }
 }
 
 function startWork(db, params) {
   const session = findSession(db, params.session)
+  forbidHoursForGlobal(db, session.employeeId)
   if (isSaturdayKey(todayKey())) throw new Error('NO_WORK_SATURDAY')
   if (isClosedDay(db, todayKey())) throw new Error('NO_WORK_CLOSED_DAY')
   const status = getTodayStatus(db, session.employeeId)
@@ -550,8 +577,58 @@ function endWork(db, params) {
   return { status: getTodayStatus(db, session.employeeId) }
 }
 
+// סימון נוכחות בלחיצה אחת — לעובדת גלובלית בלבד.
+// נוצרת רשומת נוכחות להיום בלי שעות (start/end ריקים); היא נספרת
+// כיום עבודה בסיכום החודשי ובאישור החודשי, בלי סה״כ שעות.
+function markWorked(db, params) {
+  const session = findSession(db, params.session)
+  requireGlobalEmployee(db, session.employeeId)
+  if (isSaturdayKey(todayKey())) throw new Error('NO_WORK_SATURDAY')
+  if (isClosedDay(db, todayKey())) throw new Error('NO_WORK_CLOSED_DAY')
+  const status = getTodayStatus(db, session.employeeId)
+  if (status.start || status.marked) throw new Error('ALREADY_STARTED')
+
+  db.attendance.push({
+    id: uid(),
+    employeeId: session.employeeId,
+    date: todayKey(),
+    start: '',
+    end: '',
+    total: '',
+    reportType: 'נוכחות',
+    note: '',
+  })
+  // דיווח חדש בחודש שאושר מבטל את האישור — צריך לאשר מחדש.
+  clearConfirmation(db, session.employeeId, todayKey().slice(0, 7))
+  saveDb(db)
+
+  return { status: getTodayStatus(db, session.employeeId) }
+}
+
+// ביטול סימון נוכחות של היום — לעובדת גלובלית בלבד.
+// מוחק רק רשומת סימון (בלי שעות); רשומת שעות עם זמנים לא נמחקת כאן.
+function unmarkWorked(db, params) {
+  const session = findSession(db, params.session)
+  requireGlobalEmployee(db, session.employeeId)
+  const today = todayKey()
+  const index = db.attendance.findIndex(
+    (item) =>
+      item.employeeId === session.employeeId &&
+      item.date === today &&
+      !item.start &&
+      !item.end,
+  )
+  if (index === -1) throw new Error('NOT_MARKED')
+  db.attendance.splice(index, 1)
+  clearConfirmation(db, session.employeeId, today.slice(0, 7))
+  saveDb(db)
+
+  return { status: getTodayStatus(db, session.employeeId) }
+}
+
 function saveManual(db, params) {
   const session = findSession(db, params.session)
+  forbidHoursForGlobal(db, session.employeeId)
   const start = parseTime(params.start)
   const end = parseTime(params.end)
 
@@ -636,6 +713,9 @@ function updateHistory(db, params) {
       (item) => item.id === recordId && item.employeeId === session.employeeId,
     )
     if (!record) throw new Error('HISTORY_RECORD_NOT_FOUND')
+
+    // עובדת גלובלית לא עורכת רשומות שעות (גם לא רשומות דמו ישנות).
+    forbidHoursForGlobal(db, session.employeeId)
 
     const start = parseTime(params.start)
     const end = parseTime(params.end)
@@ -1001,11 +1081,14 @@ function getTodayOverview(db, params) {
       return {
         employeeId: employee.id,
         name: employee.name,
+        payType: employee.payType || 'hourly',
         shiftKind: shift ? shift.kind : null,
         shiftKindLabel: shift ? SHIFT_KINDS[shift.kind] || shift.kind : null,
         start: record?.start || '',
         end: record?.end || '',
         total: record?.total || '',
+        // סימון נוכחות של עובדת גלובלית: רשומה להיום בלי שעות.
+        marked: Boolean(record && !record.start && !record.end),
         absenceType: absence ? absence.type : null,
       }
     })
@@ -1485,6 +1568,10 @@ export async function mockApi(action, params = {}) {
       return { ok: true, ...startWork(db, params) }
     case 'endWork':
       return { ok: true, ...endWork(db, params) }
+    case 'markWorked':
+      return { ok: true, ...markWorked(db, params) }
+    case 'unmarkWorked':
+      return { ok: true, ...unmarkWorked(db, params) }
     case 'saveManual':
       return { ok: true, ...saveManual(db, params) }
     case 'saveAbsence':

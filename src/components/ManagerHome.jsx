@@ -1349,7 +1349,12 @@ ${clone.outerHTML}
                   </span>
                 </div>
                 <div className="today-row-status">
-                  {item.start ? (
+                  {item.marked ? (
+                    <>
+                      <span>עבדה היום ✓</span>
+                      <small>סומנה נוכחות</small>
+                    </>
+                  ) : item.start ? (
                     <>
                       <span>{item.start} – {item.end || '…'}</span>
                       <small>{item.total ? `${item.total} שעות` : 'בעבודה'}</small>
@@ -1399,7 +1404,7 @@ ${clone.outerHTML}
                   <article className="summary-card">
                     <div className="summary-card-head">
                       <strong>{employee.name}</strong>
-                      <span className="summary-hours">{formatHours(employee.totalHours)} שעות</span>
+                      <span className="summary-hours">{employee.payType === 'monthly' ? '—' : `${formatHours(employee.totalHours)} שעות`}</span>
                     </div>
                     <div className="summary-stats">
                       <div><span>ימי עבודה</span><strong>{employee.daysWorked}</strong></div>
@@ -1457,7 +1462,11 @@ ${clone.outerHTML}
                       {weekRecords.map((record) => (
                         <div className="summary-day" key={record.id}>
                           <span>{formatDateLong(record.date)}</span>
-                          <strong>{record.start || '—'} – {record.end || '…'}</strong>
+                          {(!record.start && !record.end) ? (
+                            <strong>סומנה כעבדה ✓</strong>
+                          ) : (
+                            <strong>{record.start || '—'} – {record.end || '…'}</strong>
+                          )}
                           <span>{record.total || ''}</span>
                         </div>
                       ))}
@@ -1521,7 +1530,7 @@ ${clone.outerHTML}
                         <small>{employee.daysWorked} ימי עבודה · {employee.vacationDays} חופשה · {employee.sickDays} מחלה</small>
                       </span>
                       <span className="summary-row-side">
-                        <span className="summary-hours">{formatHours(employee.totalHours)} שעות</span>
+                        <span className="summary-hours">{employee.payType === 'monthly' ? '—' : `${formatHours(employee.totalHours)} שעות`}</span>
                         <span className={`summary-row-tag ${confirmed ? 'confirmed' : 'pending'}`}>
                           {confirmed ? 'אושר ✓' : 'ממתין לאישור'}
                         </span>

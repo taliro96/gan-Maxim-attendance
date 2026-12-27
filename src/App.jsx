@@ -153,6 +153,13 @@ export default function App() {
         const nextStatus = result.status || null
         setStatus(nextStatus)
         cacheStatus(current.employeeId, nextStatus)
+        // סוג השכר מגיע עם מצב היום — מסנכרנים אותו גם ל-session
+        // השמור, כדי שמסכים אחרים (היסטוריה) ידעו אם העובדת גלובלית.
+        if (nextStatus?.payType && current.payType !== nextStatus.payType) {
+          const updated = { ...current, payType: nextStatus.payType }
+          saveSession(updated)
+          setSession(updated)
+        }
         setError('')
         setStatusLoading(false)
         return
@@ -191,6 +198,7 @@ export default function App() {
         language: result.language,
         role: result.role || 'staff',
         phone: result.phone || '',
+        payType: result.payType || 'hourly',
       }
 
       saveSession(next)
@@ -297,6 +305,78 @@ export default function App() {
     }
   }
 
+  // סימון / ביטול סימון נוכחות — לעובדת גלובלית בלבד (בלי שעות).
+  async function markWorked() {
+    if (!session) return
+
+    statusRequestRef.current += 1
+    setLoading(true)
+    setStatusLoading(false)
+    setError('')
+
+    try {
+      const result = await api('markWorked', {
+        session: session.session,
+        employeeId: session.employeeId,
+      })
+
+      const nextStatus = result.status || null
+      setStatus(nextStatus)
+      cacheStatus(session.employeeId, nextStatus)
+      setScreen('home')
+    } catch (requestError) {
+      if (requestError.message === 'ALREADY_STARTED') {
+        await refreshStatus(session)
+        setError(t('alreadyMarked'))
+      } else if (requestError.message === 'NO_WORK_SATURDAY') {
+        setError(t('noWorkSaturday'))
+      } else if (requestError.message === 'NO_WORK_CLOSED_DAY') {
+        setError(t('noWorkClosedDay'))
+      } else {
+        setError(
+          requestError.message === 'SESSION_EXPIRED'
+            ? t('sessionExpired')
+            : requestError.message === 'NETWORK' || requestError.message === 'TIMEOUT'
+              ? t('cannotConnectNow')
+              : t('cannotMarkWork'),
+        )
+      }
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function unmarkWorked() {
+    if (!session) return
+
+    statusRequestRef.current += 1
+    setLoading(true)
+    setStatusLoading(false)
+    setError('')
+
+    try {
+      const result = await api('unmarkWorked', {
+        session: session.session,
+        employeeId: session.employeeId,
+      })
+
+      const nextStatus = result.status || null
+      setStatus(nextStatus)
+      cacheStatus(session.employeeId, nextStatus)
+      setScreen('home')
+    } catch (requestError) {
+      setError(
+        requestError.message === 'SESSION_EXPIRED'
+          ? t('sessionExpired')
+          : requestError.message === 'NETWORK' || requestError.message === 'TIMEOUT'
+            ? t('cannotConnectNow')
+            : t('cannotMarkWork'),
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
   async function saveAbsence(data) {
     if (!session) return
 
@@ -371,6 +451,8 @@ export default function App() {
           onCloseError={closeErrorMessage}
           onStart={startWork}
           onEnd={endWork}
+          onMarkWorked={markWorked}
+          onUnmarkWorked={unmarkWorked}
           onMenu={openMenu}
           onShifts={() => openShifts('home')}
         />

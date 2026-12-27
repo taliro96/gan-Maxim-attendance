@@ -1020,11 +1020,35 @@ button:disabled {
   background: #fff;
 }
 
+/* ביטול סימון נוכחות (עובדת גלובלית) — כפתור משני לבן עם מסגרת ורודה. */
+.unmark-button {
+  width: 100%;
+  height: 68px;
+  border: 2px solid #ff627d;
+  border-radius: 23px;
+  background: #fff;
+  color: #ff627d;
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.unmark-button:disabled { opacity: .65; }
+
+.marked-today-info span {
+  color: #2f7d5b;
+  font-size: 20px;
+}
+
 .home-action-cards {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 14px;
   margin-bottom: 19px;
+}
+
+/* עובדת גלובלית: רק כרטיס היעדרות — על פני כל הרוחב. */
+.home-action-cards.single {
+  grid-template-columns: 1fr;
 }
 
 .home-action-card {
@@ -1252,6 +1276,7 @@ button:disabled {
 
 .calendar-day-symbol.vacation { color: #ff617d; }
 .calendar-day-symbol.sick { color: #4198ec; }
+.calendar-day-symbol.marked { color: #43be83; }
 
 .calendar-day.saturday {
   background: #f3f1ee;
@@ -1333,6 +1358,7 @@ button:disabled {
 .legend-symbol { font-size: 17px; line-height: 1; }
 .legend-symbol.vacation { color: #ff617d; }
 .legend-symbol.sick { color: #4198ec; }
+.legend-symbol.marked { color: #43be83; }
 
 .calendar-loading {
   margin-top: 10px;
@@ -2598,6 +2624,9 @@ input[type="month"] {
 }
 
 .history-total { color: #173456; font-size: 15px; font-weight: 800; direction: ltr; }
+
+/* רשומת סימון נוכחות (עובדת גלובלית, בלי שעות) בהיסטוריה. */
+.history-marked { color: #2f7d5b; font-size: 16px; font-weight: 800; }
 
 .history-total small { color: #77716b; font-size: 12px; font-weight: 600; }
 

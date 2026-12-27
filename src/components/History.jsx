@@ -26,6 +26,8 @@ function itemMonth(item) {
 
 export default function History({ session, onBack, onMenu }) {
   const { lang, t } = useLang()
+  // עובדת גלובלית (שכר חודשי קבוע) לא מזינה שעות — רק מסמנת נוכחות.
+  const isGlobal = session?.payType === 'monthly'
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -90,6 +92,8 @@ export default function History({ session, onBack, onMenu }) {
   }, [page, totalPages])
 
   function openEdit(item) {
+    // רשומת סימון (בלי שעות) ורשומת שעות של עובדת גלובלית לא נערכות.
+    if (item.source === 'attendance' && (isGlobal || (!item.start && !item.end))) return
     setSaveError('')
     setEditing({
       ...item,
@@ -240,21 +244,29 @@ export default function History({ session, onBack, onMenu }) {
                         <div className="history-card-date">{formatDate(item.date, lang)}</div>
                         <div className="history-badge attendance-badge">{t('attendance')}</div>
                       </div>
-                      <div className="history-attendance-times">
-                        <span>{item.start || '—'}</span>
-                        <b>–</b>
-                        <span>{item.end || '—'}</span>
-                      </div>
-                      <div className="history-total">{item.total || '—'} <small>{t('hours')}</small></div>
+                      {(!item.start && !item.end) ? (
+                        <div className="history-marked">{t('markedWorkLabel')}</div>
+                      ) : (
+                        <>
+                          <div className="history-attendance-times">
+                            <span>{item.start || '—'}</span>
+                            <b>–</b>
+                            <span>{item.end || '—'}</span>
+                          </div>
+                          <div className="history-total">{item.total || '—'} <small>{t('hours')}</small></div>
+                        </>
+                      )}
                     </div>
-                    <button
-                      className="history-edit-button"
-                      type="button"
-                      onClick={() => openEdit(item)}
-                      aria-label={t('editAttendanceRecord')}
-                    >
-                      ✎
-                    </button>
+                    {(!isGlobal && (item.start || item.end)) && (
+                      <button
+                        className="history-edit-button"
+                        type="button"
+                        onClick={() => openEdit(item)}
+                        aria-label={t('editAttendanceRecord')}
+                      >
+                        ✎
+                      </button>
+                    )}
                   </article>
                 )
               })}
