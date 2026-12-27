@@ -2601,7 +2601,7 @@ ${clone.outerHTML}
       )}
 
       {manualEntry && (
-        <div className="confirm-modal-backdrop" role="dialog" aria-label="הוספת דיווח">
+        <div className="confirm-modal-backdrop" role="dialog" aria-label={manualEntry.recordId ? 'עריכת דיווח' : 'הוספת דיווח'}>
           <div className="confirm-modal">
             <div className="confirm-modal-header">
               <h2>{manualEntry.recordId ? 'עריכת דיווח' : 'הוספת דיווח'} · {manualEntry.employeeName}</h2>
